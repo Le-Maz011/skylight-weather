@@ -1,0 +1,131 @@
+# Skylight
+
+**A live weather almanac — built with plain HTML, CSS and JavaScript.**
+
+Skylight turns live forecast data into one clear page, designed like a small printed almanac: warm paper panels, ink-dark type, a big round window into the sky, oversized serif temperatures and small monospace labels. The whole palette and the sky window change with the real weather. I built it when I was 15 as a project to show what I can make from scratch, without frameworks or a build step.
+
+**[Open the live app →](https://le-maz011.github.io/skylight-weather/)**
+
+![Skylight weather almanac in clear daytime weather](preview.webp)
+
+*The top of the page in clear daytime weather (Cairo). The screenshot uses real forecast data; the live page has the same design, plus the 24-hour chart, seven-day forecast and sky details below.*
+
+## What it does
+
+- **Live conditions** for any city: temperature, what it feels like, daily high and low, a short plain-English summary, humidity, wind, rain chance and cloud cover.
+- **A porthole into the sky** — a round, framed live scene with a sun or moon, clouds, rain, snow, fog or lightning that matches the current conditions and time of day.
+- **A weather almanac look** — each weather theme sets its own paper, ink, background, accent and hero colours. Clear days are warm paper and cobalt; clear nights are navy ink with cream type; rain and storms turn the page slate and violet.
+- **City search with autocomplete** — type two letters, pick a result, and the page updates. Arrow keys, Enter and Escape work too.
+- **Use my location** — one button uses the browser's location and turns the coordinates into a place name.
+- **A 24-hour chart** drawn with SVG: a smooth temperature curve plus rain-chance bars, built from live hourly data and coloured to match the active theme.
+- **A 7-day forecast** with enamel-style weather icons, rain chance, and temperature-range bars scaled to the week.
+- **Sun and atmosphere details**: an animated sun-path arc, daylight length, UV index, pressure, visibility and US air quality index.
+- **A bigger live clock** — seconds included, updating every second, shown in the city's own time zone.
+- **Air-quality activity guide** — tells you at a glance whether the air is good enough for walking, running or cycling, children and older adults, outdoor sport, and whether a mask is worth wearing outdoors, using US AQI plus PM2.5, PM10, ozone, NO₂, SO₂ and CO.
+- **Exact local spots** — a button labelled **Exact** loads five nearby on-point spots, each with its own weather, humidity, wind and air quality, plus a district name from reverse geocoding. Weather and air can change from street to street, so this shows the differences instead of one city-wide number.
+- **Places to go** — with the exact spots, Skylight lists nearby cafes, restaurants, parks, museums, libraries and attractions from OpenStreetMap, sorted for the current hour, temperature and air quality, and marked open or closed now using their opening hours.
+- **Weather alerts** — shows a notice when conditions are extreme: very hot, very cold, high wind, heavy rain, thunderstorms, poor air quality, high UV, fog, or snow.
+- **Clothing suggestions** — a short note on what to wear, based on temperature, rain, wind, UV and air quality.
+- **Best outdoor time** — scans the next 24 hours and points to the most pleasant hour, combining temperature, rain, wind, UV and air quality.
+- **Moon phase** — shows the current moon phase and illumination, computed from the date.
+- **Hourly AQI forecast** — a 24-hour chart of air quality with colour-coded levels and a plain-English summary.
+- **Favourites** — save cities with one click and switch between them; stored in your browser only.
+- **Shareable links** — every city has a URL you can copy and share; opening it loads that city.
+- **Print styles** — the page prints cleanly as a weather almanac on paper.
+- **Useful small things**: °C / °F toggle, the app remembers your last city and unit, a refresh button, auto-refresh every 10 minutes, loading states, error handling and a mobile layout.
+- **Accessible**: semantic headings, labels on every control, visible focus rings, a keyboard-friendly search, live regions for updates, and support for reduced-motion settings.
+- **Readable type** — 17px body text with 1.55 line height and careful contrast, so long reading stays comfortable.
+
+## A look at it
+
+At night the same page turns to deep navy ink and cream type. The moon, its craters, the stars and the glowing ring are all drawn with CSS.
+
+| | |
+|---|---|
+| **Day / clear** | Warm paper, cobalt sky, a golden sun in the porthole |
+| **Night / clear** | Deep navy paper, cream type, stars and a bright moon |
+| **Rain / storm** | Wet slate and violet paper with falling drops and lightning |
+| **Snow / fog** | Icy blue or misty grey paper with snowflakes or fog bands |
+
+The background theme and the porthole scene change automatically from the WMO weather code and the `is_day` flag in the forecast.
+
+## Built with
+
+- **HTML5** — one `index.html`, semantic sections.
+- **CSS3** — custom properties for the weather themes, CSS Grid and Flexbox, print-style paper panels, a clipped porthole scene, keyframe animations, media-query responsive layout, `prefers-reduced-motion` support.
+- **JavaScript (ES2020+)** — no libraries and no framework. Uses `fetch` with timeouts, `AbortController`, `Intl.DateTimeFormat`, the Geolocation API, `localStorage`, a `ResizeObserver`, and SVG built from data and coloured from the active theme.
+- **Data**
+  - [Open-Meteo](https://open-meteo.com/) — forecast, geocoding and air-quality APIs, including multi-coordinate requests and US/European AQI with PM10, PM2.5, ozone, NO₂, SO₂ and CO. Free, no API key needed.
+  - [BigDataCloud](https://www.bigdatacloud.com/) — reverse geocoding for the "use my location" button and district names for on-point spots.
+  - [OpenStreetMap](https://www.openstreetmap.org/) — Overpass API for nearby places and their opening hours. Free, no API key needed.
+- **Fonts** — [Instrument Serif](https://fonts.google.com/specimen/Instrument+Serif), [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [DM Mono](https://fonts.google.com/specimen/DM+Mono) from Google Fonts, with system fallbacks.
+
+No keys, no accounts, no build tools, no dependencies to install.
+
+## Run it
+
+1. Download or clone this repository.
+2. Double-click `index.html`, or serve the folder:
+
+   ```bash
+   python3 -m http.server 8000
+   ```
+
+3. Open <http://localhost:8000>.
+
+Or use the [live app](https://le-maz011.github.io/skylight-weather/). The first visit loads London as a starting city, unless you have already allowed location access in your browser. You can search for another city, or press the location button. Your last choice is saved in your browser only.
+
+## How it works
+
+1. **Search or locate** gives a place with a name and coordinates. Typing calls the Open-Meteo geocoding API after a short delay, so requests are not sent on every keypress.
+2. **One forecast request** fetches current conditions, 24+ hours of hourly data and 7 days of daily data in a single call. Air quality comes from a second request and fills in when it arrives.
+3. **Exact local spots** are fetched on demand from five nearby coordinates, each with its own forecast and air quality, plus reverse-geocoded district names.
+4. **Places** come from OpenStreetMap's Overpass API and are scored by weather, air quality, time of day and open-now status, using a small client-side parser for common opening-hours formats.
+5. **Rendering is plain functions**: the current weather, hourly chart, daily list, sun arc and metric tiles are each drawn from that data. The chart is generated as SVG, coloured from the theme's CSS variables, and redrawn when the window is resized, the unit changes or the theme changes.
+6. **The theme updates** by setting one name on the page (`clear-day`, `rain`, `storm`, and so on). CSS variables change the paper, ink, background and accents, while the same name shows or hides the sun, moon, clouds, rain, snow, fog and lightning inside the porthole.
+
+## Project structure
+
+```text
+.
+├── index.html          page structure, inline icons, placeholder loading states
+├── styles.css          design tokens, weather themes, paper background, header and search
+├── weather.css         porthole sky, panels, chart, forecast, details, responsive rules
+├── core.js             weather codes, units, icons, summaries, SVG chart & rendering
+├── app.js              data loading, search, geolocation, events and startup
+├── preview.webp        clear-day screenshot for this README
+└── README.md
+```
+
+## What I practised
+
+- Designing a clear identity instead of a template: choosing a type system, a colour rule and one strong visual idea (the porthole) and carrying it through every part of the page.
+- Working with real public APIs: reading documentation, choosing the fields I needed and handling failures.
+- Async JavaScript: waiting for responses, cancelling stale searches so old results do not overwrite new ones, and using loading states.
+- Turning numbers into something people can read at a glance: a chart, a sun arc, colour-coded air quality and short written summaries.
+- Responsive design: making a dense almanac fit a phone without hiding the important data.
+- Accessibility: keyboard navigation, focus styles, labels and motion preferences.
+- Finishing a project: clear structure, a README, error states and small details like saved settings.
+
+## Attribution
+
+Weather and air-quality data by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Reverse geocoding by [BigDataCloud](https://www.bigdatacloud.com/). Places by [OpenStreetMap](https://www.openstreetmap.org/) (ODbL). Fonts by Google Fonts.
+
+---
+
+Built by [Le-Maz011](https://github.com/Le-Maz011).
+
+## What's new
+
+- **PWA + offline cache** — installable, with a service worker that caches the app shell and the last forecast.
+- **Light mode** — toggle between dark and light themes; preference is saved.
+- **Precipitation radar** — live RainViewer radar map for the selected city.
+- **Historical context** — "vs this day last year" line on the hero card.
+- **Pollen forecast** — allergen levels as a metric card (Europe).
+- **Astronomy** — next full moon, new moon, solar eclipse and season event.
+- **Push notifications** — opt-in alerts for severe weather and poor air quality.
+- **Extended hourly** — switch the chart between 24 and 48 hours.
+- **Separate unit toggles** — wind (km/h or mph) and visibility (km or mi) independent of temperature.
+- **Share as image** — export the hero card to a PNG.
+- **Accessibility** — keyboard-navigable chart, ARIA labels, high-contrast support.
+

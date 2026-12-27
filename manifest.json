@@ -1,0 +1,13 @@
+{
+  "name": "Skylight — Weather Almanac",
+  "short_name": "Skylight",
+  "description": "A live weather almanac: forecast, air quality, sun, moon and sky events.",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#0b1624",
+  "theme_color": "#0b1624",
+  "orientation": "portrait-primary",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
