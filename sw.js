@@ -1,4 +1,4 @@
-const CACHE = 'skylight-v2';
+const CACHE = 'skylight-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -39,6 +39,7 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
+  if (url.origin !== self.location.origin) return;
   // App shell: serve from cache at once, then refresh the cache in the background
   event.respondWith(
     caches.match(req).then((cached) => {

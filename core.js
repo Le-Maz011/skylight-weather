@@ -97,13 +97,17 @@
     placesStatus: "idle",
     astronomy: null,
     astronomyStatus: "idle",
-    prefs: { windUnit: "kmh", visUnit: "km" },
-    history: null,
-    alerts: []
+    prefs: { windUnit: "kmh", visUnit: "km", theme: "dark" },
+    history: null
   };
 
   const el = {};
-  try { const p = JSON.parse(localStorage.getItem('skylight-prefs') || '{}'); if (p.windUnit) state.prefs.windUnit = p.windUnit; if (p.visUnit) state.prefs.visUnit = p.visUnit; } catch (e) {}
+  try {
+    const p = JSON.parse(localStorage.getItem("skylight-prefs") || "{}");
+    if (p.windUnit === "mph") state.prefs.windUnit = "mph";
+    if (p.visUnit === "mi") state.prefs.visUnit = "mi";
+    if (p.theme === "light") state.prefs.theme = "light";
+  } catch (e) {}
   let searchTimer = 0;
   let toastTimer = 0;
   let clockTimer = 0;
@@ -357,7 +361,7 @@
         inner = cloud("#eef5ff");
     }
 
-    return '<svg class="wx-icon" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" aria-hidden="true">' + inner + "</svg>";
+    return '<svg xmlns="http://www.w3.org/2000/svg" class="wx-icon" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" aria-hidden="true">' + inner + "</svg>";
   }
 
   function rainDroplet(size) {
@@ -465,7 +469,7 @@
     renderBestTime(weather, state.air);
     renderMoonPhase(weather);
     renderAstronomy();
-    if (window.renderHistory) window.renderHistory();
+    renderHistory();
 
     const humidity = current.relative_humidity_2m;
     const wind = current.wind_speed_10m;
@@ -1299,6 +1303,16 @@
     }).join("");
   }
 
+  function renderHistory() {
+    if (!el.historyLine) return;
+    const weather = state.weather;
+    const cur = weather && weather.current ? weather.current.temperature_2m : null;
+    if (!isNum(cur) || !isNum(state.history)) { el.historyLine.hidden = true; return; }
+    const diff = cur - state.history;
+    el.historyLine.textContent = (diff >= 0 ? "+" : "") + diff.toFixed(1) + "\u00B0 vs this day last year (" + Math.round(state.history) + "\u00B0)";
+    el.historyLine.hidden = false;
+  }
+
   function renderAlerts(weather, air) {
     if (!el.alerts) return;
     const alerts = [];
@@ -1330,7 +1344,6 @@
       if (isNum(uv) && uv >= 8) alerts.push("High UV: use sunscreen and shade.");
     }
     if (air && isNum(air.us_aqi) && air.us_aqi > 150) alerts.push("Poor air quality: limit outdoor exertion.");
-    state.alerts = alerts.slice();
     if (!alerts.length) {
       el.alerts.hidden = true;
       el.alerts.innerHTML = "";

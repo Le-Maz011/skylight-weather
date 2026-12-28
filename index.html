@@ -68,7 +68,7 @@
             <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>
           </svg>
         </button>
-        <div class="unit-toggle" role="group" aria-label="Temperature unit">
+        <div class="unit-toggle" role="group" aria-label="Temperature unit" id="unitToggle">
           <button type="button" data-unit="c" class="is-active" aria-pressed="true">°C</button>
           <button type="button" data-unit="f" aria-pressed="false">°F</button>
         </div>
@@ -271,7 +271,7 @@
               </div>
               <a class="btn-secondary" id="radarLink" href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer" aria-label="Open the full radar map in a new tab">Full screen ↗</a>
             </div>
-            <iframe id="radarFrame" title="Precipitation radar for the selected city" loading="lazy" style="width:100%;height:320px;border:0;border-radius:12px;" src="about:blank"></iframe>
+            <iframe class="radar__frame" id="radarFrame" title="Precipitation radar for the selected city" loading="lazy" src="about:blank"></iframe>
             <p class="radar-note">Live radar by <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a>. Use the buttons inside the map to play, pause or change layers.</p>
           </section>
 

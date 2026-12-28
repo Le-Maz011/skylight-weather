@@ -9,6 +9,9 @@
 "use strict";
   const STORAGE_FAVORITES = "skylight.favorites.v1";
 
+  /* Set the saved theme before first paint to avoid a flash. */
+  document.documentElement.setAttribute("data-theme", state.prefs.theme === "light" ? "light" : "dark");
+
   /* ------------------------------------------------------------------------
      Data loading
      ------------------------------------------------------------------------ */
@@ -84,10 +87,10 @@
       refreshTimer = window.setTimeout(function () { refreshSilently(); }, REFRESH_MS);
       fetchAirQuality(target, id);
       fetchAstronomy(target, id);
-    fetchHistory(target, id);
-    const radarUrl = 'https://www.rainviewer.com/map.html?loc=' + target.latitude + ',' + target.longitude + ',8&oFa=0&oFc=0&oFf=0&oFs=0&oFt=0';
-    if (el.radarFrame) el.radarFrame.src = radarUrl;
-    if (el.radarLink) el.radarLink.href = radarUrl;
+      fetchHistory(target, id);
+      const radarUrl = "https://www.rainviewer.com/map.html?loc=" + target.latitude + "," + target.longitude + ",8&oFa=0&oFc=0&oFf=0&oFs=0&oFt=0";
+      if (el.radarFrame) el.radarFrame.src = radarUrl;
+      if (el.radarLink) el.radarLink.href = radarUrl;
     } catch (error) {
       if (id !== state.requestId) return;
       if (!state.weather) {
@@ -141,62 +144,49 @@
   /* ------------------------------------------------------------------------
      Astronomy (moon phases, eclipses, seasons) via USNO, no API key
      ------------------------------------------------------------------------ */
+  const USNO = "https://aa.usno.navy.mil/api/";
+
   async function fetchAstronomy(place, weatherId) {
     state.astronomyStatus = "loading";
     if (el.astroEvents) el.astroEvents.innerHTML = "";
     const today = new Date();
-    const ymd = today.toISOString().slice(0, 10);
     const year = today.getUTCFullYear();
+    const ymd = today.toISOString().slice(0, 10);
     const zone = (state.weather && state.weather.timezone) || "UTC";
+    const nowDate = new Date(Date.UTC(year, today.getUTCMonth(), today.getUTCDate()));
+    const afterNow = function (entry) { return new Date(Date.UTC(entry.year, entry.month - 1, entry.day)) >= nowDate; };
+    const toLocal = function (entry) {
+      if (!entry) return null;
+      const iso = entry.year + "-" + String(entry.month).padStart(2, "0") + "-" + String(entry.day).padStart(2, "0") + "T" + (entry.time || "00:00") + ":00Z";
+      const d = new Date(iso);
+      if (!Number.isFinite(d.getTime())) return null;
+      try {
+        return new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+      } catch (e) {
+        return d.toISOString().slice(0, 16).replace("T", " ");
+      }
+    };
     try {
-      const [phasesRes, eclipsesRes, seasonsRes] = await Promise.all([
-        fetchJSON("https://aa.usno.navy.mil/api/moon/phases/date?date=" + ymd + "&nump=10", 12000),
-        fetchJSON("https://aa.usno.navy.mil/api/eclipses/solar/year?year=" + year, 12000),
-        fetchJSON("https://aa.usno.navy.mil/api/seasons?year=" + year, 12000)
+      const [phasesRes, eclipsesThis, eclipsesNext, seasonsThis, seasonsNext] = await Promise.all([
+        fetchJSON(USNO + "moon/phases/date?date=" + ymd + "&nump=10", 12000),
+        fetchJSON(USNO + "eclipses/solar/year?year=" + year, 12000),
+        fetchJSON(USNO + "eclipses/solar/year?year=" + (year + 1), 12000),
+        fetchJSON(USNO + "seasons?year=" + year, 12000),
+        fetchJSON(USNO + "seasons?year=" + (year + 1), 12000)
       ]);
       if (weatherId !== state.requestId) return;
-      const phases = phasesRes && Array.isArray(phasesRes.phasedata) ? phasesRes.phasedata : [];
-      // find next full moon and new moon
+      const list = function (res, key) { return res && Array.isArray(res[key]) ? res[key] : []; };
+      const phases = list(phasesRes, "phasedata");
+      const eclipses = list(eclipsesThis, "eclipses_in_year").concat(list(eclipsesNext, "eclipses_in_year"));
+      const seasons = list(seasonsThis, "data").concat(list(seasonsNext, "data"));
       const nextFull = phases.find(function (p) { return p.phase === "Full Moon"; });
       const nextNew = phases.find(function (p) { return p.phase === "New Moon"; });
-      // next solar eclipse (this year, then next year if none left)
-      let eclipses = eclipsesRes && Array.isArray(eclipsesRes.eclipses_in_year) ? eclipsesRes.eclipses_in_year : [];
-      const nowDate = new Date(Date.UTC(year, today.getUTCMonth(), today.getUTCDate()));
-      let nextEclipse = eclipses.find(function (e) {
-        return new Date(Date.UTC(e.year, e.month - 1, e.day)) >= nowDate;
-      });
-      if (!nextEclipse) {
-        const nextYear = year + 1;
-        const res2 = await fetchJSON("https://aa.usno.navy.mil/api/eclipses/solar/year?year=" + nextYear, 12000);
-        const list2 = res2 && Array.isArray(res2.eclipses_in_year) ? res2.eclipses_in_year : [];
-        nextEclipse = list2.length ? list2[0] : null;
-      }
-      // next season event
-      const seasons = seasonsRes && Array.isArray(seasonsRes.data) ? seasonsRes.data : [];
-      let nextSeason = seasons.find(function (s) {
-        return new Date(Date.UTC(s.year, s.month - 1, s.day)) >= nowDate;
-      });
-      if (!nextSeason) {
-        const res3 = await fetchJSON("https://aa.usno.navy.mil/api/seasons?year=" + (year + 1), 12000);
-        const list3 = res3 && Array.isArray(res3.data) ? res3.data : [];
-        nextSeason = list3.length ? list3[0] : null;
-      }
-
-      const toLocal = function (entry) {
-        if (!entry) return null;
-        const iso = entry.year + "-" + String(entry.month).padStart(2, "0") + "-" + String(entry.day).padStart(2, "0") + "T" + (entry.time || "00:00") + ":00Z";
-        const d = new Date(iso);
-        if (!Number.isFinite(d.getTime())) return null;
-        try {
-          return new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
-        } catch (e) {
-          return d.toISOString().slice(0, 16).replace("T", " ");
-        }
-      };
+      const nextEclipse = eclipses.find(afterNow);
+      const nextSeason = seasons.find(afterNow);
 
       state.astronomy = {
-        nextFullMoon: nextFull ? toLocal(nextFull) : null,
-        nextNewMoon: nextNew ? toLocal(nextNew) : null,
+        nextFullMoon: toLocal(nextFull),
+        nextNewMoon: toLocal(nextNew),
         nextEclipse: nextEclipse ? { date: nextEclipse.day + " " + monthName(nextEclipse.month) + " " + nextEclipse.year, event: nextEclipse.event } : null,
         nextSeason: nextSeason ? { date: toLocal(nextSeason), phenom: nextSeason.phenom } : null
       };
@@ -239,18 +229,6 @@
     }
     if (weatherId === state.requestId) renderHistory();
   }
-
-  function renderHistory() {
-    if (!el.historyLine) return;
-    const w = state.weather;
-    const cur = w && w.current ? w.current.temperature_2m : null;
-    if (!isNum(cur) || !isNum(state.history)) { el.historyLine.hidden = true; return; }
-    const diff = cur - state.history;
-    const sign = diff >= 0 ? "+" : "";
-    el.historyLine.textContent = sign + diff.toFixed(1) + "° vs this day last year (" + Math.round(state.history) + "°)";
-    el.historyLine.hidden = false;
-  }
-  window.renderHistory = renderHistory;
 
   /* ------------------------------------------------------------------------
      Search
@@ -543,314 +521,221 @@
   }
 
   /* ------------------------------------------------------------------------
-     Units
+     Units & preferences
      ------------------------------------------------------------------------ */
+  function updateToggle(toggle, attr, value) {
+    if (!toggle) return;
+    toggle.querySelectorAll("button").forEach(function (button) {
+      const active = button.getAttribute(attr) === String(value);
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function savePrefs() {
+    storageSet("skylight-prefs", JSON.stringify(state.prefs));
+  }
+
   function applyUnit(unit) {
     state.unit = unit === "f" ? "f" : "c";
     storageSet(STORAGE_UNIT, state.unit);
+    updateToggle(el.unitToggle, "data-unit", state.unit);
+  }
 
-  /* Theme toggle */
+  function setUnit(unit) {
+    if (unit === state.unit) return;
+    applyUnit(unit);
+    if (state.weather) renderWeather(state.weather);
+  }
+
   function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    try { localStorage.setItem('skylight-theme', theme); } catch (e) {}
-    if (el.themeBtn) el.themeBtn.textContent = theme === 'light' ? '\u25D1' : '\u25D0';
-  }
-  const savedTheme = (function () { try { return localStorage.getItem('skylight-theme'); } catch (e) { return null; } })();
-  applyTheme(savedTheme === 'light' ? 'light' : 'dark');
-  if (el.themeBtn) {
-    el.themeBtn.addEventListener('click', function () {
-      const cur = document.documentElement.getAttribute('data-theme');
-      applyTheme(cur === 'light' ? 'dark' : 'light');
-    });
+    state.prefs.theme = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", state.prefs.theme);
+    if (el.themeBtn) el.themeBtn.textContent = state.prefs.theme === "light" ? "\u25D1" : "\u25D0";
   }
 
-  /* Wind / visibility unit toggles */
-  function savePrefs() {
-    try { localStorage.setItem('skylight-prefs', JSON.stringify(state.prefs)); } catch (e) {}
-  }
-  function applyWindUnit(unit) {
-    state.prefs.windUnit = unit;
+  function setWindUnit(unit) {
+    state.prefs.windUnit = unit === "mph" ? "mph" : "kmh";
     savePrefs();
+    updateToggle(el.windUnitToggle, "data-wind", state.prefs.windUnit);
+    if (state.weather) renderWeather(state.weather);
+  }
+
+  function setVisUnit(unit) {
+    state.prefs.visUnit = unit === "mi" ? "mi" : "km";
+    savePrefs();
+    updateToggle(el.visUnitToggle, "data-vis", state.prefs.visUnit);
+    if (state.weather) renderWeather(state.weather);
+  }
+
+  function setHourlyHours(hours) {
+    state.hourlyHours = hours === 48 ? 48 : 24;
+    updateToggle(el.hourlyRangeToggle, "data-hours", state.hourlyHours);
+    setText($("hourlyTitle"), "The next " + state.hourlyHours + " hours");
+    if (state.weather) renderHourly(state.weather);
+  }
+
+  function bindControls() {
+    applyTheme(state.prefs.theme);
+
+    if (el.unitToggle) {
+      el.unitToggle.addEventListener("click", function (event) {
+        const button = event.target.closest("button[data-unit]");
+        if (button) setUnit(button.dataset.unit);
+      });
+    }
+    if (el.themeBtn) {
+      el.themeBtn.addEventListener("click", function () {
+        applyTheme(state.prefs.theme === "light" ? "dark" : "light");
+        savePrefs();
+      });
+    }
     if (el.windUnitToggle) {
-      el.windUnitToggle.querySelectorAll('button').forEach(function (b) {
-        const active = b.getAttribute('data-wind') === unit;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-pressed', String(active));
+      el.windUnitToggle.addEventListener("click", function (event) {
+        const button = event.target.closest("button[data-wind]");
+        if (button) setWindUnit(button.dataset.wind);
       });
+      setWindUnit(state.prefs.windUnit);
     }
-    renderMetrics();
-  }
-  function applyVisUnit(unit) {
-    state.prefs.visUnit = unit;
-    savePrefs();
     if (el.visUnitToggle) {
-      el.visUnitToggle.querySelectorAll('button').forEach(function (b) {
-        const active = b.getAttribute('data-vis') === unit;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-pressed', String(active));
+      el.visUnitToggle.addEventListener("click", function (event) {
+        const button = event.target.closest("button[data-vis]");
+        if (button) setVisUnit(button.dataset.vis);
       });
+      setVisUnit(state.prefs.visUnit);
     }
-    renderMetrics();
-  }
-  if (el.windUnitToggle) {
-    el.windUnitToggle.querySelectorAll('button').forEach(function (b) {
-      b.addEventListener('click', function () { applyWindUnit(b.getAttribute('data-wind')); });
-    });
-  }
-  if (el.visUnitToggle) {
-    el.visUnitToggle.querySelectorAll('button').forEach(function (b) {
-      b.addEventListener('click', function () { applyVisUnit(b.getAttribute('data-vis')); });
-    });
-  }
-  // init active states
-  if (el.windUnitToggle) applyWindUnit(state.prefs.windUnit);
-  if (el.visUnitToggle) applyVisUnit(state.prefs.visUnit);
-
-  /* Hourly range toggle */
-  if (el.hourlyRangeToggle) {
-    el.hourlyRangeToggle.querySelectorAll('button').forEach(function (b) {
-      b.addEventListener('click', function () {
-        const hours = parseInt(b.getAttribute('data-hours'), 10) || 24;
-        state.hourlyHours = hours;
-        el.hourlyRangeToggle.querySelectorAll('button').forEach(function (x) {
-          const active = parseInt(x.getAttribute('data-hours'), 10) === hours;
-          x.classList.toggle('is-active', active);
-          x.setAttribute('aria-pressed', String(active));
-        });
-        const title = document.getElementById('hourlyTitle');
-        if (title) title.textContent = 'The next ' + hours + ' hours';
-        if (state.weather) renderHourly(state.weather);
+    if (el.hourlyRangeToggle) {
+      el.hourlyRangeToggle.addEventListener("click", function (event) {
+        const button = event.target.closest("button[data-hours]");
+        if (button) setHourlyHours(Number(button.dataset.hours));
       });
-    });
+      updateToggle(el.hourlyRangeToggle, "data-hours", state.hourlyHours);
+    }
+    if (el.shareBtn) el.shareBtn.addEventListener("click", shareWeatherImage);
   }
 
-  /* Share as image: renders a 1200x630 weather card, then shares or saves it */
+  /* ------------------------------------------------------------------------
+     Share as image: renders a 1200x630 weather card, then shares or saves it
+     ------------------------------------------------------------------------ */
+  const CARD_FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+  const CARD_SERIF = "Georgia, 'Times New Roman', serif";
+
   function fitText(ctx, text, maxWidth) {
     if (ctx.measureText(text).width <= maxWidth) return text;
     let out = text;
-    while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) out = out.slice(0, -1);
-    return out + '…';
+    while (out.length > 1 && ctx.measureText(out + "\u2026").width > maxWidth) out = out.slice(0, -1);
+    return out + "\u2026";
   }
 
-  function drawWeatherGlyph(ctx, type, cx, cy, s) {
-    const cloud = function () {
-      ctx.beginPath();
-      ctx.arc(cx - s * 0.42, cy + s * 0.02, s * 0.34, 0, Math.PI * 2);
-      ctx.arc(cx - s * 0.02, cy - s * 0.2, s * 0.44, 0, Math.PI * 2);
-      ctx.arc(cx + s * 0.44, cy + s * 0.04, s * 0.32, 0, Math.PI * 2);
-      ctx.rect(cx - s * 0.42, cy + s * 0.02, s * 0.86, s * 0.34);
-      ctx.fill();
-    };
-    const sun = function (x, y, r) {
-      ctx.strokeStyle = '#ffd27d';
-      ctx.lineWidth = s * 0.06;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 8; i++) {
-        const a = (Math.PI * 2 * i) / 8;
-        ctx.beginPath();
-        ctx.moveTo(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45);
-        ctx.lineTo(x + Math.cos(a) * r * 1.95, y + Math.sin(a) * r * 1.95);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#ffd27d';
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    };
-    const drops = function (kind) {
-      ctx.strokeStyle = '#9fe3ff';
-      ctx.lineWidth = s * 0.07;
-      ctx.lineCap = 'round';
-      for (let i = -1; i <= 1; i++) {
-        if (kind === 'snow') {
-          ctx.beginPath(); ctx.arc(cx + i * s * 0.3, cy + s * 0.62, s * 0.055, 0, Math.PI * 2); ctx.fillStyle = '#e4ecff'; ctx.fill();
-        } else {
-          ctx.beginPath(); ctx.moveTo(cx + i * s * 0.3, cy + s * 0.5); ctx.lineTo(cx + i * s * 0.3 - s * 0.08, cy + s * 0.78); ctx.stroke();
-        }
-      }
-    };
-    const bolt = function () {
-      ctx.fillStyle = '#ffd27d';
-      ctx.beginPath();
-      ctx.moveTo(cx + s * 0.08, cy + s * 0.42);
-      ctx.lineTo(cx - s * 0.14, cy + s * 0.78);
-      ctx.lineTo(cx + s * 0.02, cy + s * 0.78);
-      ctx.lineTo(cx - s * 0.06, cy + s * 1.06);
-      ctx.lineTo(cx + s * 0.24, cy + s * 0.64);
-      ctx.lineTo(cx + s * 0.06, cy + s * 0.64);
-      ctx.closePath(); ctx.fill();
-    };
-    const isStorm = type === 'storm';
-    const isRain = type === 'rain' || type === 'drizzle';
-    const isSnow = type === 'snow';
-    const isFog = type === 'fog';
-    const hasCloud = !(type === 'sun' || type === 'moon');
-
-    if (type === 'sun') { sun(cx, cy, s * 0.36); return; }
-    if (type === 'moon') {
-      ctx.save();
-      ctx.beginPath(); ctx.arc(cx, cy, s * 0.48, 0, Math.PI * 2); ctx.clip();
-      ctx.fillStyle = '#e4ecff';
-      ctx.beginPath(); ctx.arc(cx, cy, s * 0.48, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(0,0,0,0)'; ctx.globalCompositeOperation = 'destination-out';
-      ctx.beginPath(); ctx.arc(cx + s * 0.24, cy - s * 0.14, s * 0.42, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-      return;
-    }
-    if (type === 'partly-day') sun(cx + s * 0.38, cy - s * 0.3, s * 0.24);
-    if (hasCloud) { ctx.fillStyle = type === 'partly-night' ? '#dce8fb' : '#f4f8ff'; cloud(); }
-    if (type === 'partly-night') {
-      ctx.fillStyle = '#e4ecff';
-      ctx.beginPath(); ctx.arc(cx + s * 0.42, cy - s * 0.34, s * 0.16, 0, Math.PI * 2); ctx.fill();
-    }
-    if (isRain || isStorm) drops('rain');
-    if (isSnow) drops('snow');
-    if (isFog) {
-      ctx.strokeStyle = '#cfe2f4'; ctx.lineWidth = s * 0.07; ctx.lineCap = 'round';
-      for (let i = 0; i < 3; i++) {
-        ctx.beginPath(); ctx.moveTo(cx - s * 0.42 + i * s * 0.08, cy + s * 0.5 + i * s * 0.16); ctx.lineTo(cx + s * 0.42 - i * s * 0.08, cy + s * 0.5 + i * s * 0.16); ctx.stroke();
-      }
-    }
-    if (isStorm) bolt();
+  function loadSvgImage(svg) {
+    return new Promise(function (resolve, reject) {
+      const img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = reject;
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    });
   }
 
-  function shareWeatherImage() {
+  async function shareWeatherImage() {
     const w = state.weather;
-    if (!w || !w.current) { showToast('Wait for the weather to load, then try again.'); return; }
-    const light = document.documentElement.getAttribute('data-theme') === 'light';
-    const W = 1200, H = 630;
-    const canvas = document.createElement('canvas');
-    canvas.width = W; canvas.height = H;
-    const ctx = canvas.getContext('2d');
+    if (!w || !w.current) { showToast("Wait for the weather to load, then try again."); return; }
+    const light = state.prefs.theme === "light";
     const cur = w.current;
     const daily = w.daily || {};
     const info = weatherInfo(cur.weather_code, cur.is_day !== 0);
-    const place = state.place || { name: 'Weather', country: '' };
-    const fg = light ? '#22303f' : '#f4e5da';
-    const muted = light ? 'rgba(34,48,63,.62)' : 'rgba(244,229,218,.62)';
-    const accent = light ? '#b35f14' : '#ffcf7a';
-    const cool = light ? '#1c6c8c' : '#9fe3ff';
-    const unit = state.unit === 'f' ? '°F' : '°C';
+    const place = state.place || { name: "Weather", country: "" };
+    const W = 1200, H = 630;
+    const canvas = document.createElement("canvas");
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    const c = light
+      ? { bg1: "#fbf6ef", bg2: "#eadfd1", fg: "#22303f", muted: "rgba(34,48,63,.62)", accent: "#b35f14", cool: "#1c6c8c", glow: "rgba(255,190,110,.32)" }
+      : { bg1: "#1b2c48", bg2: "#0a1422", fg: "#f4e5da", muted: "rgba(244,229,218,.62)", accent: "#ffcf7a", cool: "#9fe3ff", glow: "rgba(255,207,122,.20)" };
+
+    const text = function (value, x, y, font, color) {
+      ctx.font = font;
+      ctx.fillStyle = color;
+      ctx.fillText(value, x, y);
+    };
 
     const grad = ctx.createLinearGradient(0, 0, W, H);
-    /* Dark or light card background */
-    if (light) { grad.addColorStop(0, '#fbf6ef'); grad.addColorStop(1, '#eadfd1'); }
-    else { grad.addColorStop(0, '#1b2c48'); grad.addColorStop(1, '#0a1422'); }
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-    /* Soft accent glow */
+    grad.addColorStop(0, c.bg1);
+    grad.addColorStop(1, c.bg2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
     const glow = ctx.createRadialGradient(W - 200, 120, 20, W - 200, 120, 420);
-    glow.addColorStop(0, light ? 'rgba(255,190,110,.32)' : 'rgba(255,207,122,.20)');
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+    glow.addColorStop(0, c.glow);
+    glow.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
 
-    ctx.textBaseline = 'alphabetic';
-    /* Brand */
-    ctx.fillStyle = accent;
-    ctx.font = '600 22px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText('SKYLIGHT  ·  WEATHER ALMANAC', 72, 84);
+    text("SKYLIGHT  \u00B7  WEATHER ALMANAC", 72, 84, "600 22px " + CARD_FONT, c.accent);
+    text(fitText(ctx, place.name || "Weather", 660), 72, 168, "700 62px " + CARD_SERIF, c.fg);
+    const meta = [place.country, formatLocalClock(w).date].filter(Boolean).join("  \u00B7  ");
+    text(meta, 72, 208, "400 24px " + CARD_FONT, c.muted);
 
-    /* Place */
-    ctx.fillStyle = fg;
-    ctx.font = '700 62px Georgia, "Times New Roman", serif';
-    const placeName = fitText(ctx, place.name || 'Weather', 660);
-    ctx.fillText(placeName, 72, 168);
-    ctx.fillStyle = muted;
-    ctx.font = '400 24px system-ui, -apple-system, Segoe UI, sans-serif';
-    const meta = [place.country, (function () { try { return formatLocalClock(w).date; } catch (e) { return ''; } })()].filter(Boolean).join('  ·  ');
-    ctx.fillText(meta, 72, 208);
-
-    /* Temperature */
-    ctx.fillStyle = fg;
-    ctx.font = '700 190px Georgia, "Times New Roman", serif';
-    const tText = tempText(cur.temperature_2m).replace('°', '');
+    ctx.font = "700 190px " + CARD_SERIF;
+    ctx.fillStyle = c.fg;
+    const tText = tempText(cur.temperature_2m).replace("\u00B0", "");
     ctx.fillText(tText, 68, 400);
-    const tw = ctx.measureText(tText).width;
-    ctx.fillStyle = accent;
-    ctx.font = '600 46px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(unit, 68 + tw + 14, 338);
+    text(state.unit === "f" ? "\u00B0F" : "\u00B0C", 68 + ctx.measureText(tText).width + 14, 338, "600 46px " + CARD_FONT, c.accent);
 
-    /* Condition and summary line */
-    ctx.fillStyle = accent;
-    ctx.font = '600 34px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText(fitText(ctx, info.label, 640), 72, 452);
-    ctx.fillStyle = cool;
-    ctx.font = '400 24px system-ui, -apple-system, Segoe UI, sans-serif';
-    const hi = daily.temperature_2m_max ? tempText(daily.temperature_2m_max[0]) : '—';
-    const lo = daily.temperature_2m_min ? tempText(daily.temperature_2m_min[0]) : '—';
-    ctx.fillText('Feels like ' + tempText(cur.apparent_temperature) + '   ·   High ' + hi + '   ·   Low ' + lo, 72, 494);
+    ctx.font = "600 34px " + CARD_FONT;
+    text(fitText(ctx, info.label, 640), 72, 452, "600 34px " + CARD_FONT, c.accent);
+    const hi = daily.temperature_2m_max ? tempText(daily.temperature_2m_max[0]) : "\u2014";
+    const lo = daily.temperature_2m_min ? tempText(daily.temperature_2m_min[0]) : "\u2014";
+    text("Feels like " + tempText(cur.apparent_temperature) + "   \u00B7   High " + hi + "   \u00B7   Low " + lo, 72, 494, "400 24px " + CARD_FONT, c.cool);
 
-    /* Glyph on the right */
-    drawWeatherGlyph(ctx, info.iconType, 980, 250, 150);
+    try {
+      const icon = await loadSvgImage(weatherIcon(cur.weather_code, cur.is_day !== 0, 260));
+      ctx.drawImage(icon, 850, 120, 260, 260);
+    } catch (e) { /* The card still works without the icon. */ }
 
-    /* Stats panel */
     const stats = [
-      ['Humidity', isNum(cur.relative_humidity_2m) ? Math.round(cur.relative_humidity_2m) + '%' : '—'],
-      ['Wind', windSpeedText(cur.wind_speed_10m)],
-      ['UV index', (daily.uv_index_max && isNum(daily.uv_index_max[0])) ? Math.round(daily.uv_index_max[0]) : '—'],
-      ['Air quality', (state.air && isNum(state.air.us_aqi)) ? String(Math.round(state.air.us_aqi)) + ' AQI' : '—']
+      ["Humidity", isNum(cur.relative_humidity_2m) ? Math.round(cur.relative_humidity_2m) + "%" : "\u2014"],
+      ["Wind", windSpeedText(cur.wind_speed_10m)],
+      ["UV index", daily.uv_index_max && isNum(daily.uv_index_max[0]) ? String(Math.round(daily.uv_index_max[0])) : "\u2014"],
+      ["Air quality", state.air && isNum(state.air.us_aqi) ? Math.round(state.air.us_aqi) + " AQI" : "\u2014"]
     ];
-    ctx.fillStyle = muted;
-    ctx.font = '400 18px system-ui, -apple-system, Segoe UI, sans-serif';
     stats.forEach(function (item, i) {
       const x = 760 + (i % 2) * 190;
       const y = 430 + Math.floor(i / 2) * 62;
-      ctx.fillStyle = muted;
-      ctx.fillText(item[0].toUpperCase(), x, y);
-      ctx.fillStyle = fg;
-      ctx.font = '600 26px system-ui, -apple-system, Segoe UI, sans-serif';
-      ctx.fillText(item[1], x, y + 30);
-      ctx.font = '400 18px system-ui, -apple-system, Segoe UI, sans-serif';
+      text(item[0].toUpperCase(), x, y, "400 18px " + CARD_FONT, c.muted);
+      text(item[1], x, y + 30, "600 26px " + CARD_FONT, c.fg);
     });
 
-    /* Footer */
-    ctx.fillStyle = muted;
-    ctx.font = '400 18px system-ui, -apple-system, Segoe UI, sans-serif';
-    ctx.fillText('Data by Open-Meteo', 72, 580);
-    ctx.textAlign = 'right';
-    ctx.fillText('skylight-weather', W - 72, 580);
-    ctx.textAlign = 'left';
+    text("Data by Open-Meteo", 72, 580, "400 18px " + CARD_FONT, c.muted);
+    ctx.textAlign = "right";
+    text("skylight-weather", W - 72, 580, "400 18px " + CARD_FONT, c.muted);
+    ctx.textAlign = "left";
 
-    canvas.toBlob(function (blob) {
-      if (!blob) { showToast('Could not create the image.'); return; }
-      const safe = (place.name || 'weather').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase();
-      const fileName = 'skylight-' + (safe || 'weather') + '.png';
-      const file = new File([blob], fileName, { type: 'image/png' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        navigator.share({ files: [file], title: 'Skylight weather', text: (place.name || 'Weather') + ' · ' + tempText(cur.temperature_2m) + ' · ' + info.label })
-          .then(function () { showToast('Weather card shared.'); })
-          .catch(function (err) {
-            if (err && err.name === 'AbortError') return;
-            downloadBlob(blob, fileName);
-          });
+    const blob = await new Promise(function (resolve) { canvas.toBlob(resolve, "image/png"); });
+    if (!blob) { showToast("Could not create the image."); return; }
+    const safe = (place.name || "weather").replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase();
+    const fileName = "skylight-" + (safe || "weather") + ".png";
+    const file = new File([blob], fileName, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "Skylight weather", text: (place.name || "Weather") + " \u00B7 " + tempText(cur.temperature_2m) + " \u00B7 " + info.label });
+        showToast("Weather card shared.");
         return;
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
       }
-      downloadBlob(blob, fileName);
-    }, 'image/png');
+    }
+    downloadBlob(blob, fileName);
   }
 
   function downloadBlob(blob, fileName) {
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = fileName;
-    document.body.appendChild(a); a.click(); a.remove();
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    showToast('Weather card saved.');
-  }
-
-  if (el.shareBtn) {
-    el.shareBtn.addEventListener('click', shareWeatherImage);
-  }
-
-document.querySelectorAll(".unit-toggle button").forEach(function (button) {
-      const active = button.dataset.unit === state.unit;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", active ? "true" : "false");
-    });
-  }
-
-  function setUnit(unit) {
-    const next = unit === "f" ? "f" : "c";
-    if (next === state.unit) return;
-    applyUnit(next);
-    if (state.weather) renderWeather(state.weather);
+    showToast("Weather card saved.");
   }
 
   /* ------------------------------------------------------------------------
@@ -898,12 +783,6 @@ document.querySelectorAll(".unit-toggle button").forEach(function (button) {
     el.locateBtn.addEventListener("click", function () { locateUser({}); });
     if (el.exactBtn) el.exactBtn.addEventListener("click", openExactPanel);
     if (el.favBtn) el.favBtn.addEventListener("click", saveFavorite);
-    el.unitToggle = document.querySelector(".unit-toggle");
-    el.unitToggle.addEventListener("click", function (event) {
-      const button = event.target.closest("button[data-unit]");
-      if (button) setUnit(button.dataset.unit);
-    });
-
     el.refreshBtn.addEventListener("click", function () {
       if (state.weather) loadWeather(state.place);
       else loadWeather(state.failedPlace || DEFAULT_PLACE);
@@ -960,6 +839,7 @@ document.querySelectorAll(".unit-toggle button").forEach(function (button) {
     el.windUnitToggle = $("windUnitToggle");
     el.visUnitToggle = $("visUnitToggle");
     el.hourlyRangeToggle = $("hourlyRangeToggle");
+    el.unitToggle = $("unitToggle");
     el.updatedText = $("updatedText");
     el.placeName = $("placeName");
     el.placeCountry = $("placeCountry");
@@ -1029,6 +909,7 @@ document.querySelectorAll(".unit-toggle button").forEach(function (button) {
 
     initScene();
     bindEvents();
+    bindControls();
 
     const storedUnit = storageGet(STORAGE_UNIT);
     applyUnit(storedUnit === "f" ? "f" : "c");
