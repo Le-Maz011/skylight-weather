@@ -60,7 +60,7 @@ The background theme and the porthole scene change automatically from the WMO we
   - [OpenStreetMap](https://www.openstreetmap.org/) — Overpass API for nearby places and their opening hours. Free, no API key needed.
 - **Fonts** — [Instrument Serif](https://fonts.google.com/specimen/Instrument+Serif), [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [DM Mono](https://fonts.google.com/specimen/DM+Mono) from Google Fonts, with system fallbacks.
 
-No keys, no accounts, no build tools, no dependencies to install.
+No keys, no accounts, no build tools and no runtime dependencies.
 
 ## Run it
 
@@ -74,6 +74,20 @@ No keys, no accounts, no build tools, no dependencies to install.
 3. Open <http://localhost:8000>.
 
 Or use the [live app](https://le-maz011.github.io/skylight-weather/). The first visit loads London as a starting city, unless you have already allowed location access in your browser. You can search for another city, or press the location button. Your last choice is saved in your browser only.
+
+## Tests
+
+The tests use Node.js (20 or newer) and jsdom. They do not need an internet connection.
+
+```bash
+npm install
+npm test
+```
+
+`npm test` does two things:
+
+- **Syntax check** — `node --check` on `core.js`, `app.js` and `sw.js`.
+- **Smoke test** — loads `index.html` in jsdom with fixed API responses, runs the app and checks that key values render: place, temperature, feels like, high and low, humidity, wind, rain chance, clouds, UV, pressure, visibility, air quality, pollen, history line, sun times, moon phase, hourly chart, seven-day list, astronomy events, clocks and radar link. It also checks that the unit, theme and hourly toggles update the page.
 
 ## How it works
 
@@ -94,6 +108,9 @@ Or use the [live app](https://le-maz011.github.io/skylight-weather/). The first 
 ├── core.js             weather codes, units, icons, summaries, SVG chart & rendering
 ├── app.js              data loading, search, geolocation, events and startup
 ├── preview.webp        clear-day screenshot for this README
+├── sw.js               service worker for offline caching
+├── package.json        test scripts (dev only)
+├── tests/smoke.mjs     jsdom smoke test with fixed API data
 └── README.md
 ```
 

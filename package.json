@@ -1,0 +1,14 @@
+{
+  "name": "skylight-weather",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Skylight — a live weather almanac in plain HTML, CSS and JavaScript.",
+  "scripts": {
+    "check": "node --check core.js && node --check app.js && node --check sw.js",
+    "smoke": "node tests/smoke.mjs",
+    "test": "npm run check && npm run smoke"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}

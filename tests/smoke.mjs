@@ -1,0 +1,228 @@
+/* Smoke test: load index.html in jsdom with fixed API data, run core.js and
+   app.js, then check that the key values render. No network access is used. */
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { JSDOM } from "jsdom";
+
+const root = new URL("../", import.meta.url);
+const read = (name) => readFile(new URL(name, root), "utf8");
+
+/* ---------------------------------------------------------------------------
+   Fixed API responses
+   ------------------------------------------------------------------------ */
+const HOURS = 48;
+const hourlyTimes = Array.from({ length: HOURS }, (_, i) => {
+  const day = i < 24 ? "2026-12-28" : "2026-12-29";
+  return day + "T" + String(i % 24).padStart(2, "0") + ":00";
+});
+const days = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"];
+
+const forecast = {
+  timezone: "Europe/London",
+  utc_offset_seconds: 0,
+  current: {
+    time: "2026-12-28T12:00",
+    temperature_2m: 8.4,
+    relative_humidity_2m: 78,
+    apparent_temperature: 6.2,
+    is_day: 1,
+    weather_code: 3,
+    cloud_cover: 85,
+    pressure_msl: 1018.4,
+    wind_speed_10m: 12.4,
+    wind_direction_10m: 225,
+    wind_gusts_10m: 22.3,
+    visibility: 16000
+  },
+  hourly: {
+    time: hourlyTimes,
+    temperature_2m: hourlyTimes.map((_, i) => 8 + (i % 24) / 10),
+    apparent_temperature: hourlyTimes.map(() => 6),
+    precipitation_probability: hourlyTimes.map((_, i) => (i === 12 ? 40 : 20)),
+    weather_code: hourlyTimes.map(() => 3),
+    visibility: hourlyTimes.map(() => 16000),
+    uv_index: hourlyTimes.map((_, i) => (i === 12 ? 2 : 0)),
+    is_day: hourlyTimes.map((_, i) => (i % 24 >= 8 && i % 24 < 16 ? 1 : 0)),
+    wind_speed_10m: hourlyTimes.map(() => 12)
+  },
+  daily: {
+    time: days,
+    weather_code: [3, 61, 1, 0, 2, 3, 63],
+    temperature_2m_max: [10.2, 9.1, 11.4, 12.0, 10.5, 8.8, 9.3],
+    temperature_2m_min: [3.6, 4.2, 5.1, 2.8, 4.0, 3.1, 5.5],
+    sunrise: days.map((d) => d + "T08:05"),
+    sunset: days.map((d) => d + "T15:55"),
+    uv_index_max: [2, 1, 2, 2, 1, 1, 1],
+    precipitation_probability_max: [40, 80, 10, 0, 20, 30, 70]
+  }
+};
+
+const airQuality = {
+  current: {
+    us_aqi: 42,
+    pm10: 18,
+    pm2_5: 9,
+    ozone: 60,
+    nitrogen_dioxide: 15,
+    sulphur_dioxide: 2,
+    carbon_monoxide: 180,
+    alder_pollen: 5,
+    birch_pollen: 10,
+    grass_pollen: 25,
+    mugwort_pollen: 0,
+    olive_pollen: 0,
+    ragweed_pollen: 0
+  },
+  hourly: {
+    time: hourlyTimes,
+    us_aqi: hourlyTimes.map((_, i) => 40 + (i % 24))
+  }
+};
+
+const astronomy = {
+  "moon/phases": {
+    phasedata: [
+      { year: 2027, month: 1, day: 6, phase: "Full Moon", time: "20:00" },
+      { year: 2027, month: 1, day: 22, phase: "New Moon", time: "12:30" }
+    ]
+  },
+  "eclipses/solar/year": {
+    eclipses_in_year: [{ year: 2027, month: 2, day: 6, event: "Partial Solar Eclipse" }]
+  },
+  seasons: {
+    data: [{ year: 2027, month: 3, day: 20, phenom: "Vernal Equinox", time: "12:00" }]
+  }
+};
+
+function respond(url) {
+  if (url.startsWith("https://api.open-meteo.com/v1/forecast")) return forecast;
+  if (url.startsWith("https://air-quality-api.open-meteo.com/")) return airQuality;
+  if (url.startsWith("https://archive-api.open-meteo.com/")) {
+    return { daily: { time: ["2025-12-28"], temperature_2m_mean: [7.5] } };
+  }
+  if (url.startsWith("https://aa.usno.navy.mil/api/")) {
+    const key = url.includes("moon/phases") ? "moon/phases" : url.includes("eclipses") ? "eclipses/solar/year" : "seasons";
+    return astronomy[key];
+  }
+  throw new Error("Unexpected request in smoke test: " + url);
+}
+
+/* ---------------------------------------------------------------------------
+   Load the page
+   ------------------------------------------------------------------------ */
+const html = (await read("index.html")).replace(/<script\b[^>]*><\/script>/g, "");
+const dom = new JSDOM(html, { url: "http://localhost:3000/", runScripts: "dangerously", pretendToBeVisual: true });
+const { window } = dom;
+const { document } = window;
+
+window.fetch = async (url) => {
+  try {
+    return { ok: true, status: 200, json: async () => respond(String(url)) };
+  } catch (error) {
+    return { ok: false, status: 404, json: async () => { throw error; } };
+  }
+};
+
+function runScript(code) {
+  const script = document.createElement("script");
+  script.textContent = code;
+  document.body.appendChild(script);
+}
+
+runScript(await read("core.js"));
+runScript(await read("app.js"));
+
+const text = (id) => document.getElementById(id).textContent.trim();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor(check, label) {
+  for (let i = 0; i < 100; i += 1) {
+    if (check()) return;
+    await sleep(20);
+  }
+  throw new Error("Timed out waiting for: " + label);
+}
+
+let checks = 0;
+function expect(actual, expected, label) {
+  assert.equal(actual, expected, label);
+  checks += 1;
+  console.log("ok  " + label);
+}
+
+/* ---------------------------------------------------------------------------
+   Checks: the forecast, air quality, astronomy and history all render
+   ------------------------------------------------------------------------ */
+await waitFor(
+  () => text("aqiValue") === "42" && text("astroEvents").includes("Next full moon") && !document.getElementById("historyLine").hidden,
+  "all API data to render"
+);
+
+expect(text("placeName"), "London", "place name");
+expect(document.title, "London · Skylight", "document title");
+expect(text("conditionText"), "Overcast", "condition");
+expect(text("tempValue"), "8", "current temperature");
+expect(text("tempUnit"), "C", "temperature unit");
+expect(text("feelsLike"), "6°", "feels like");
+expect(text("highTemp"), "10°", "daily high");
+expect(text("lowTemp"), "4°", "daily low");
+expect(text("humidityValue"), "78%", "humidity");
+expect(text("windValue"), "12 km/h", "wind speed");
+expect(text("windSub"), "SW wind · gusts 22 km/h", "wind direction and gusts");
+expect(text("rainValue"), "40%", "rain chance this hour");
+expect(text("cloudValue"), "85%", "cloud cover");
+expect(text("uvValue"), "2", "UV index");
+expect(text("pressureValue"), "1018", "pressure");
+expect(text("visValue"), "16", "visibility");
+expect(text("visUnit"), "km", "visibility unit");
+expect(text("aqiValue"), "42", "air quality");
+expect(text("aqiSub"), "Good", "air quality label");
+expect(text("pollenValue"), "40", "pollen total");
+expect(text("pollenSub"), "Grass · 25 grains/m³", "pollen top species");
+expect(document.getElementById("historyLine").textContent.trim(), "+0.9° vs this day last year (8°)", "history line");
+expect(text("sunriseTime"), "08:05", "sunrise");
+expect(text("sunsetTime"), "15:55", "sunset");
+expect(text("daylightLength"), "7h 50m", "daylight length");
+expect(text("moonPhase").startsWith("Moon: "), true, "moon phase");
+
+expect(document.querySelectorAll("#dailyList .day").length, 7, "seven-day forecast rows");
+expect(document.querySelectorAll("#hourlyChart svg").length, 1, "hourly chart drawn");
+expect(document.querySelectorAll("#sunArc svg").length, 1, "sun arc drawn");
+expect(document.querySelectorAll("#astroEvents .astro__item").length, 4, "astronomy events");
+
+const astro = text("astroEvents");
+expect(astro.includes("Partial Solar Eclipse"), true, "solar eclipse event");
+expect(astro.includes("Next vernal equinox"), true, "season event");
+
+const clock = document.getElementById("localClock").textContent;
+expect(/^\d{2}:\d{2}:\d{2}$/.test(clock), true, "big clock uses 24-hour format");
+expect(/(am|pm)/i.test(text("localTime")), true, "small clock uses 12-hour AM/PM format");
+
+const radarSrc = document.getElementById("radarFrame").getAttribute("src");
+expect(radarSrc.startsWith("https://www.rainviewer.com/map.html?loc=51.5072,-0.1276"), true, "radar iframe points at the city");
+expect(document.getElementById("radarLink").getAttribute("href"), radarSrc, "radar full-screen link matches the iframe");
+
+/* ---------------------------------------------------------------------------
+   Checks: unit toggles re-render the page
+   ------------------------------------------------------------------------ */
+document.querySelector('#unitToggle button[data-unit="f"]').click();
+expect(text("tempValue"), "47", "temperature switches to Fahrenheit");
+expect(text("tempUnit"), "F", "Fahrenheit label");
+
+document.querySelector('#windUnitToggle button[data-wind="mph"]').click();
+expect(text("windValue"), "8 mph", "wind switches to mph");
+expect(text("windSub").includes("gusts 14 mph"), true, "gusts switch to mph");
+
+document.querySelector('#visUnitToggle button[data-vis="mi"]').click();
+expect(text("visValue"), "9.9", "visibility switches to miles");
+expect(text("visUnit"), "mi", "visibility label switches to miles");
+
+document.querySelector('#themeBtn').click();
+expect(document.documentElement.getAttribute("data-theme"), "light", "theme toggle switches to light");
+
+document.querySelector('#hourlyRangeToggle button[data-hours="48"]').click();
+expect(text("hourlyTitle"), "The next 48 hours", "hourly range switches to 48h");
+
+window.close();
+console.log("\n" + checks + " smoke checks passed.");
