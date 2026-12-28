@@ -85,7 +85,9 @@
       fetchAirQuality(target, id);
       fetchAstronomy(target, id);
     fetchHistory(target, id);
-    if (el.radarFrame) el.radarFrame.src = 'https://www.rainviewer.com/map.html?loc=' + target.latitude + ',' + target.longitude + ',8&oFa=0&oFc=0&oFf=0&oFs=0&oFt=0';
+    const radarUrl = 'https://www.rainviewer.com/map.html?loc=' + target.latitude + ',' + target.longitude + ',8&oFa=0&oFc=0&oFf=0&oFs=0&oFt=0';
+    if (el.radarFrame) el.radarFrame.src = radarUrl;
+    if (el.radarLink) el.radarLink.href = radarUrl;
     } catch (error) {
       if (id !== state.requestId) return;
       if (!state.weather) {
@@ -546,18 +548,6 @@
   function applyUnit(unit) {
     state.unit = unit === "f" ? "f" : "c";
     storageSet(STORAGE_UNIT, state.unit);
-      window.showAlertNotification = function (alerts) {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const list = alerts || state.alerts || [];
-    if (!list.length) return;
-    try {
-      new Notification('Skylight weather alert', {
-        body: list.join(' '),
-        icon: 'icon.svg',
-        tag: 'skylight-alert'
-      });
-    } catch (e) {}
-  };
 
   /* Theme toggle */
   function applyTheme(theme) {
@@ -634,64 +624,217 @@
     });
   }
 
-  /* Alert notifications */
-  function updateNotifyBtn() {
-    if (!el.notifyBtn) return;
-    if (!('Notification' in window)) { el.notifyBtn.hidden = true; return; }
-    const granted = Notification.permission === 'granted';
-    el.notifyBtn.classList.toggle('is-active', granted);
-    el.notifyBtn.setAttribute('aria-pressed', String(granted));
+  /* Share as image: renders a 1200x630 weather card, then shares or saves it */
+  function fitText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let out = text;
+    while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) out = out.slice(0, -1);
+    return out + '…';
   }
-  if (el.notifyBtn) {
-    el.notifyBtn.addEventListener('click', function () {
-      if (!('Notification' in window)) return;
-      if (Notification.permission === 'granted') {
-        // toggle off not possible for permission; just notify current alerts
-        if (window.showAlertNotification) window.showAlertNotification();
-        return;
-      }
-      Notification.requestPermission().then(function (perm) {
-        updateNotifyBtn();
-        if (perm === 'granted' && window.showAlertNotification) window.showAlertNotification();
-      });
-    });
-  }
-  updateNotifyBtn();
 
-  /* Share as image */
+  function drawWeatherGlyph(ctx, type, cx, cy, s) {
+    const cloud = function () {
+      ctx.beginPath();
+      ctx.arc(cx - s * 0.42, cy + s * 0.02, s * 0.34, 0, Math.PI * 2);
+      ctx.arc(cx - s * 0.02, cy - s * 0.2, s * 0.44, 0, Math.PI * 2);
+      ctx.arc(cx + s * 0.44, cy + s * 0.04, s * 0.32, 0, Math.PI * 2);
+      ctx.rect(cx - s * 0.42, cy + s * 0.02, s * 0.86, s * 0.34);
+      ctx.fill();
+    };
+    const sun = function (x, y, r) {
+      ctx.strokeStyle = '#ffd27d';
+      ctx.lineWidth = s * 0.06;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 8; i++) {
+        const a = (Math.PI * 2 * i) / 8;
+        ctx.beginPath();
+        ctx.moveTo(x + Math.cos(a) * r * 1.45, y + Math.sin(a) * r * 1.45);
+        ctx.lineTo(x + Math.cos(a) * r * 1.95, y + Math.sin(a) * r * 1.95);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffd27d';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    };
+    const drops = function (kind) {
+      ctx.strokeStyle = '#9fe3ff';
+      ctx.lineWidth = s * 0.07;
+      ctx.lineCap = 'round';
+      for (let i = -1; i <= 1; i++) {
+        if (kind === 'snow') {
+          ctx.beginPath(); ctx.arc(cx + i * s * 0.3, cy + s * 0.62, s * 0.055, 0, Math.PI * 2); ctx.fillStyle = '#e4ecff'; ctx.fill();
+        } else {
+          ctx.beginPath(); ctx.moveTo(cx + i * s * 0.3, cy + s * 0.5); ctx.lineTo(cx + i * s * 0.3 - s * 0.08, cy + s * 0.78); ctx.stroke();
+        }
+      }
+    };
+    const bolt = function () {
+      ctx.fillStyle = '#ffd27d';
+      ctx.beginPath();
+      ctx.moveTo(cx + s * 0.08, cy + s * 0.42);
+      ctx.lineTo(cx - s * 0.14, cy + s * 0.78);
+      ctx.lineTo(cx + s * 0.02, cy + s * 0.78);
+      ctx.lineTo(cx - s * 0.06, cy + s * 1.06);
+      ctx.lineTo(cx + s * 0.24, cy + s * 0.64);
+      ctx.lineTo(cx + s * 0.06, cy + s * 0.64);
+      ctx.closePath(); ctx.fill();
+    };
+    const isStorm = type === 'storm';
+    const isRain = type === 'rain' || type === 'drizzle';
+    const isSnow = type === 'snow';
+    const isFog = type === 'fog';
+    const hasCloud = !(type === 'sun' || type === 'moon');
+
+    if (type === 'sun') { sun(cx, cy, s * 0.36); return; }
+    if (type === 'moon') {
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx, cy, s * 0.48, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = '#e4ecff';
+      ctx.beginPath(); ctx.arc(cx, cy, s * 0.48, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0)'; ctx.globalCompositeOperation = 'destination-out';
+      ctx.beginPath(); ctx.arc(cx + s * 0.24, cy - s * 0.14, s * 0.42, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      return;
+    }
+    if (type === 'partly-day') sun(cx + s * 0.38, cy - s * 0.3, s * 0.24);
+    if (hasCloud) { ctx.fillStyle = type === 'partly-night' ? '#dce8fb' : '#f4f8ff'; cloud(); }
+    if (type === 'partly-night') {
+      ctx.fillStyle = '#e4ecff';
+      ctx.beginPath(); ctx.arc(cx + s * 0.42, cy - s * 0.34, s * 0.16, 0, Math.PI * 2); ctx.fill();
+    }
+    if (isRain || isStorm) drops('rain');
+    if (isSnow) drops('snow');
+    if (isFog) {
+      ctx.strokeStyle = '#cfe2f4'; ctx.lineWidth = s * 0.07; ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath(); ctx.moveTo(cx - s * 0.42 + i * s * 0.08, cy + s * 0.5 + i * s * 0.16); ctx.lineTo(cx + s * 0.42 - i * s * 0.08, cy + s * 0.5 + i * s * 0.16); ctx.stroke();
+      }
+    }
+    if (isStorm) bolt();
+  }
+
   function shareWeatherImage() {
     const w = state.weather;
-    if (!w || !w.current) return;
+    if (!w || !w.current) { showToast('Wait for the weather to load, then try again.'); return; }
+    const light = document.documentElement.getAttribute('data-theme') === 'light';
+    const W = 1200, H = 630;
     const canvas = document.createElement('canvas');
-    canvas.width = 800; canvas.height = 480;
+    canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
-    const grad = ctx.createLinearGradient(0, 0, 0, 480);
-    grad.addColorStop(0, '#1a2a44'); grad.addColorStop(1, '#0b1624');
-    ctx.fillStyle = grad; ctx.fillRect(0, 0, 800, 480);
-    ctx.fillStyle = '#f4e5da';
-    ctx.font = 'bold 48px serif';
-    ctx.fillText(state.place ? state.place.name : 'Weather', 40, 80);
-    ctx.font = '120px serif';
-    ctx.fillText(Math.round(convertTemp(w.current.temperature_2m)) + '°', 40, 230);
-    ctx.font = '28px sans-serif';
-    ctx.fillStyle = '#ffcf7a';
-    ctx.fillText((w.current.weather_code != null ? weatherCodeText(w.current.weather_code) : ''), 40, 280);
-    ctx.font = '20px sans-serif';
-    ctx.fillStyle = '#9fe3ff';
-    ctx.fillText('Feels like ' + Math.round(convertTemp(w.current.apparent_temperature)) + '°  ·  ' + (w.current.relative_humidity_2m || '') + '% humidity', 40, 330);
-    ctx.fillText('Wind ' + windSpeedText(w.current.wind_speed_10m), 40, 360);
-    ctx.font = '14px monospace';
-    ctx.fillStyle = 'rgba(244,229,218,.6)';
-    ctx.fillText('Skylight weather almanac', 40, 440);
-    canvas.toBlob(function (blob) {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = 'skylight-' + (state.place ? state.place.name : 'weather') + '.png';
-      document.body.appendChild(a); a.click(); a.remove();
-      URL.revokeObjectURL(url);
+    const cur = w.current;
+    const daily = w.daily || {};
+    const info = weatherInfo(cur.weather_code, cur.is_day !== 0);
+    const place = state.place || { name: 'Weather', country: '' };
+    const fg = light ? '#22303f' : '#f4e5da';
+    const muted = light ? 'rgba(34,48,63,.62)' : 'rgba(244,229,218,.62)';
+    const accent = light ? '#b35f14' : '#ffcf7a';
+    const cool = light ? '#1c6c8c' : '#9fe3ff';
+    const unit = state.unit === 'f' ? '°F' : '°C';
+
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    /* Dark or light card background */
+    if (light) { grad.addColorStop(0, '#fbf6ef'); grad.addColorStop(1, '#eadfd1'); }
+    else { grad.addColorStop(0, '#1b2c48'); grad.addColorStop(1, '#0a1422'); }
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+    /* Soft accent glow */
+    const glow = ctx.createRadialGradient(W - 200, 120, 20, W - 200, 120, 420);
+    glow.addColorStop(0, light ? 'rgba(255,190,110,.32)' : 'rgba(255,207,122,.20)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+
+    ctx.textBaseline = 'alphabetic';
+    /* Brand */
+    ctx.fillStyle = accent;
+    ctx.font = '600 22px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText('SKYLIGHT  ·  WEATHER ALMANAC', 72, 84);
+
+    /* Place */
+    ctx.fillStyle = fg;
+    ctx.font = '700 62px Georgia, "Times New Roman", serif';
+    const placeName = fitText(ctx, place.name || 'Weather', 660);
+    ctx.fillText(placeName, 72, 168);
+    ctx.fillStyle = muted;
+    ctx.font = '400 24px system-ui, -apple-system, Segoe UI, sans-serif';
+    const meta = [place.country, (function () { try { return formatLocalClock(w).date; } catch (e) { return ''; } })()].filter(Boolean).join('  ·  ');
+    ctx.fillText(meta, 72, 208);
+
+    /* Temperature */
+    ctx.fillStyle = fg;
+    ctx.font = '700 190px Georgia, "Times New Roman", serif';
+    const tText = tempText(cur.temperature_2m).replace('°', '');
+    ctx.fillText(tText, 68, 400);
+    const tw = ctx.measureText(tText).width;
+    ctx.fillStyle = accent;
+    ctx.font = '600 46px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(unit, 68 + tw + 14, 338);
+
+    /* Condition and summary line */
+    ctx.fillStyle = accent;
+    ctx.font = '600 34px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText(fitText(ctx, info.label, 640), 72, 452);
+    ctx.fillStyle = cool;
+    ctx.font = '400 24px system-ui, -apple-system, Segoe UI, sans-serif';
+    const hi = daily.temperature_2m_max ? tempText(daily.temperature_2m_max[0]) : '—';
+    const lo = daily.temperature_2m_min ? tempText(daily.temperature_2m_min[0]) : '—';
+    ctx.fillText('Feels like ' + tempText(cur.apparent_temperature) + '   ·   High ' + hi + '   ·   Low ' + lo, 72, 494);
+
+    /* Glyph on the right */
+    drawWeatherGlyph(ctx, info.iconType, 980, 250, 150);
+
+    /* Stats panel */
+    const stats = [
+      ['Humidity', isNum(cur.relative_humidity_2m) ? Math.round(cur.relative_humidity_2m) + '%' : '—'],
+      ['Wind', windSpeedText(cur.wind_speed_10m)],
+      ['UV index', (daily.uv_index_max && isNum(daily.uv_index_max[0])) ? Math.round(daily.uv_index_max[0]) : '—'],
+      ['Air quality', (state.air && isNum(state.air.us_aqi)) ? String(Math.round(state.air.us_aqi)) + ' AQI' : '—']
+    ];
+    ctx.fillStyle = muted;
+    ctx.font = '400 18px system-ui, -apple-system, Segoe UI, sans-serif';
+    stats.forEach(function (item, i) {
+      const x = 760 + (i % 2) * 190;
+      const y = 430 + Math.floor(i / 2) * 62;
+      ctx.fillStyle = muted;
+      ctx.fillText(item[0].toUpperCase(), x, y);
+      ctx.fillStyle = fg;
+      ctx.font = '600 26px system-ui, -apple-system, Segoe UI, sans-serif';
+      ctx.fillText(item[1], x, y + 30);
+      ctx.font = '400 18px system-ui, -apple-system, Segoe UI, sans-serif';
     });
+
+    /* Footer */
+    ctx.fillStyle = muted;
+    ctx.font = '400 18px system-ui, -apple-system, Segoe UI, sans-serif';
+    ctx.fillText('Data by Open-Meteo', 72, 580);
+    ctx.textAlign = 'right';
+    ctx.fillText('skylight-weather', W - 72, 580);
+    ctx.textAlign = 'left';
+
+    canvas.toBlob(function (blob) {
+      if (!blob) { showToast('Could not create the image.'); return; }
+      const safe = (place.name || 'weather').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase();
+      const fileName = 'skylight-' + (safe || 'weather') + '.png';
+      const file = new File([blob], fileName, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: 'Skylight weather', text: (place.name || 'Weather') + ' · ' + tempText(cur.temperature_2m) + ' · ' + info.label })
+          .then(function () { showToast('Weather card shared.'); })
+          .catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            downloadBlob(blob, fileName);
+          });
+        return;
+      }
+      downloadBlob(blob, fileName);
+    }, 'image/png');
   }
+
+  function downloadBlob(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    showToast('Weather card saved.');
+  }
+
   if (el.shareBtn) {
     el.shareBtn.addEventListener('click', shareWeatherImage);
   }
@@ -851,7 +994,7 @@ document.querySelectorAll(".unit-toggle button").forEach(function (button) {
     el.aqiValue = $("aqiValue");
     el.historyLine = $("historyLine");
     el.radarFrame = $("radarFrame");
-    el.notifyBtn = $("notifyBtn");
+    el.radarLink = $("radarLink");
     el.shareBtn = $("shareBtn");
     el.pollenValue = $("pollenValue");
     el.pollenSub = $("pollenSub");

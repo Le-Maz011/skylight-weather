@@ -119,13 +119,12 @@ Built by [Le-Maz011](https://github.com/Le-Maz011).
 
 - **PWA + offline cache** — installable, with a service worker that caches the app shell and the last forecast.
 - **Light mode** — toggle between dark and light themes; preference is saved.
-- **Precipitation radar** — live RainViewer radar map for the selected city.
+- **Precipitation radar** — live RainViewer radar map for the selected city, with playback controls and a full-screen link.
 - **Historical context** — "vs this day last year" line on the hero card.
 - **Pollen forecast** — allergen levels as a metric card (Europe).
 - **Astronomy** — next full moon, new moon, solar eclipse and season event.
-- **Push notifications** — opt-in alerts for severe weather and poor air quality.
 - **Extended hourly** — switch the chart between 24 and 48 hours.
 - **Separate unit toggles** — wind (km/h or mph) and visibility (km or mi) independent of temperature.
-- **Share as image** — export the hero card to a PNG.
+- **Share as image** — build a 1200×630 weather card of the current city and share it through the device share sheet, or save it as a PNG.
 - **Accessibility** — keyboard-navigable chart, ARIA labels, high-contrast support.
 

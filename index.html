@@ -73,7 +73,6 @@
           <button type="button" data-unit="f" aria-pressed="false">°F</button>
         </div>
         <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle light or dark theme" title="Toggle theme">◐</button>
-        <button class="icon-btn" id="notifyBtn" type="button" aria-label="Enable alert notifications" title="Alert notifications">🔔</button>
         <button class="icon-btn" id="shareBtn" type="button" aria-label="Share weather as image" title="Share as image">⤓</button>
         <div class="unit-toggle" role="group" aria-label="Wind speed unit" id="windUnitToggle">
           <button type="button" data-wind="kmh" class="is-active" aria-pressed="true">km/h</button>
@@ -270,8 +269,10 @@
                 <p class="eyebrow">Radar</p>
                 <h2 class="card__title" id="radarTitle">Precipitation radar</h2>
               </div>
+              <a class="btn-secondary" id="radarLink" href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer" aria-label="Open the full radar map in a new tab">Full screen ↗</a>
             </div>
-            <iframe id="radarFrame" title="Precipitation radar" loading="lazy" style="width:100%;height:320px;border:0;border-radius:12px;" src="about:blank"></iframe>
+            <iframe id="radarFrame" title="Precipitation radar for the selected city" loading="lazy" style="width:100%;height:320px;border:0;border-radius:12px;" src="about:blank"></iframe>
+            <p class="radar-note">Live radar by <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a>. Use the buttons inside the map to play, pause or change layers.</p>
           </section>
 
           <section class="card forecast glass" aria-labelledby="dailyTitle">

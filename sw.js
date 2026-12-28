@@ -1,4 +1,4 @@
-const CACHE = 'skylight-v1';
+const CACHE = 'skylight-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -39,12 +39,15 @@ self.addEventListener('fetch', (event) => {
     );
     return;
   }
-  // App shell: cache-first
+  // App shell: serve from cache at once, then refresh the cache in the background
   event.respondWith(
-    caches.match(req).then((cached) => cached || fetch(req).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-      return res;
-    }).catch(() => caches.match('/index.html')))
+    caches.match(req).then((cached) => {
+      const fresh = fetch(req).then((res) => {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+        return res;
+      }).catch(() => cached || caches.match('/index.html'));
+      return cached || fresh;
+    })
   );
 });

@@ -1338,9 +1338,6 @@
     }
     el.alerts.hidden = false;
     el.alerts.innerHTML = alerts.map(function (a) { return '<p class="alert">' + escapeHTML(a) + '</p>'; }).join("");
-    if ('Notification' in window && Notification.permission === 'granted' && window.showAlertNotification) {
-      window.showAlertNotification(alerts);
-    }
   }
 
   function renderAqiForecast(hourly) {
