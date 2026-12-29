@@ -32,6 +32,7 @@ Skylight turns live forecast data into one clear page, designed like a small pri
 - **Favourites** — save cities with one click and switch between them; stored in your browser only.
 - **Shareable links** — every city has a URL you can copy and share; opening it loads that city.
 - **Print styles** — the page prints cleanly as a weather almanac on paper.
+- **Ten languages** — English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский and اردو. Use the language menu in the header. The choice is saved in your browser, and Arabic and Urdu switch the page to right-to-left.
 - **Useful small things**: °C / °F toggle, the app remembers your last city and unit, a refresh button, auto-refresh every 10 minutes, loading states, error handling and a mobile layout.
 - **Accessible**: semantic headings, labels on every control, visible focus rings, a keyboard-friendly search, live regions for updates, and support for reduced-motion settings.
 - **Readable type** — 17px body text with 1.55 line height and careful contrast, so long reading stays comfortable.
@@ -86,8 +87,8 @@ npm test
 
 `npm test` does two things:
 
-- **Syntax check** — `node --check` on `core.js`, `app.js` and `sw.js`.
-- **Smoke test** — loads `index.html` in jsdom with fixed API responses, runs the app and checks that key values render: place, temperature, feels like, high and low, humidity, wind, rain chance, clouds, UV, pressure, visibility, air quality, pollen, history line, sun times, moon phase, hourly chart, seven-day list, astronomy events, clocks and radar link. It also checks that the unit, theme and hourly toggles update the page.
+- **Syntax check** — `node --check` on `i18n.js`, `core.js`, `app.js` and `sw.js`.
+- **Smoke test** — loads `index.html` in jsdom with fixed API responses, runs the app and checks that key values render: place, temperature, feels like, high and low, humidity, wind, rain chance, clouds, UV, pressure, visibility, air quality, pollen, history line, sun times, moon phase, hourly chart, seven-day list, astronomy events, clocks and radar link. It also checks that the unit, theme, hourly and language controls update the page, and that every language has every message.
 
 ## How it works
 
@@ -105,6 +106,7 @@ npm test
 ├── index.html          page structure, inline icons, placeholder loading states
 ├── styles.css          design tokens, weather themes, paper background, header and search
 ├── weather.css         porthole sky, panels, chart, forecast, details, responsive rules
+├── i18n.js             languages, message tables and translation helpers
 ├── core.js             weather codes, units, icons, summaries, SVG chart & rendering
 ├── app.js              data loading, search, geolocation, events and startup
 ├── preview.webp        clear-day screenshot for this README
@@ -144,4 +146,5 @@ Built by [Le-Maz011](https://github.com/Le-Maz011).
 - **Separate unit toggles** — wind (km/h or mph) and visibility (km or mi) independent of temperature.
 - **Share as image** — build a 1200×630 weather card of the current city and share it through the device share sheet, or save it as a PNG.
 - **Accessibility** — keyboard-navigable chart, ARIA labels, high-contrast support.
+- **Ten languages** — full interface translation with right-to-left support for Arabic and Urdu, and a saved language choice.
 

@@ -17,8 +17,8 @@
      ------------------------------------------------------------------------ */
   function normalizePlace(place) {
     return {
-      name: place.name || "Your location",
-      country: place.country || "Nearby",
+      name: place.name || "",
+      country: place.country || "",
       country_code: place.country_code || "",
       admin1: place.admin1 || "",
       latitude: place.latitude,
@@ -73,9 +73,9 @@
       state.astronomyStatus = "idle";
       if (el.insights) el.insights.hidden = true;
       if (el.exactBtn) el.exactBtn.setAttribute("aria-expanded", "false");
-      if (el.exactStatus) el.exactStatus.textContent = "Tap Exact to load nearby spots.";
+      if (el.exactStatus) el.exactStatus.textContent = t("exactStatusIdle");
       if (el.exactGrid) el.exactGrid.innerHTML = "";
-      if (el.placesStatus) el.placesStatus.textContent = "Places load with the exact spots.";
+      if (el.placesStatus) el.placesStatus.textContent = t("placesStatusIdle");
       if (el.placesList) el.placesList.innerHTML = "";
       if (el.placesSummary) el.placesSummary.textContent = "";
       storageSet(STORAGE_PLACE, JSON.stringify(target));
@@ -97,7 +97,7 @@
         el.dashboard.hidden = true;
         el.loadError.hidden = false;
       } else {
-        showToast("Could not refresh the weather. Showing the last update.");
+        showToast(t("toastRefreshFail"));
       }
     } finally {
       if (id === state.requestId) {
@@ -161,7 +161,7 @@
       const d = new Date(iso);
       if (!Number.isFinite(d.getTime())) return null;
       try {
-        return new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+        return new Intl.DateTimeFormat(currentLocale(), { timeZone: zone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
       } catch (e) {
         return d.toISOString().slice(0, 16).replace("T", " ");
       }
@@ -187,8 +187,12 @@
       state.astronomy = {
         nextFullMoon: toLocal(nextFull),
         nextNewMoon: toLocal(nextNew),
-        nextEclipse: nextEclipse ? { date: nextEclipse.day + " " + monthName(nextEclipse.month) + " " + nextEclipse.year, event: nextEclipse.event } : null,
-        nextSeason: nextSeason ? { date: toLocal(nextSeason), phenom: nextSeason.phenom } : null
+        nextEclipse: nextEclipse ? {
+          date: nextEclipse.day + " " + monthName(nextEclipse.month) + " " + nextEclipse.year,
+          event: nextEclipse.event,
+          eventKey: eclipseKey(nextEclipse.event)
+        } : null,
+        nextSeason: nextSeason ? { date: toLocal(nextSeason), phenom: nextSeason.phenom, phenomKey: seasonKey(nextSeason.phenom) } : null
       };
       state.astronomyStatus = "ready";
     } catch (error) {
@@ -200,7 +204,30 @@
   }
 
   function monthName(m) {
-    return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][m - 1] || "";
+    if (m < 1 || m > 12) return "";
+    try {
+      return new Intl.DateTimeFormat(currentLocale(), { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2027, m - 1, 1)));
+    } catch (error) {
+      return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][m - 1];
+    }
+  }
+
+  function eclipseKey(event) {
+    const name = String(event || "").toLowerCase();
+    if (name.indexOf("partial") !== -1) return "eclipsePartial";
+    if (name.indexOf("annular") !== -1) return "eclipseAnnular";
+    if (name.indexOf("hybrid") !== -1) return "eclipseHybrid";
+    if (name.indexOf("total") !== -1) return "eclipseTotal";
+    return "";
+  }
+
+  function seasonKey(phenom) {
+    const name = String(phenom || "").toLowerCase();
+    if (name.indexOf("vernal") !== -1) return "seasonVernal";
+    if (name.indexOf("summer") !== -1) return "seasonSummer";
+    if (name.indexOf("autumnal") !== -1) return "seasonAutumnal";
+    if (name.indexOf("winter") !== -1) return "seasonWinter";
+    return "";
   }
 
   /* ------------------------------------------------------------------------
@@ -237,7 +264,7 @@
     const parts = [];
     if (place.admin1 && place.admin1.toLowerCase() !== String(place.name).toLowerCase()) parts.push(place.admin1);
     if (place.country) parts.push(place.country);
-    return parts.join(", ") || "Nearby";
+    return parts.join(", ") || t("nearby");
   }
 
   function openSuggestions() {
@@ -265,7 +292,7 @@
     if (mode === "popular" || mode === "results") {
       const places = mode === "popular" ? POPULAR_PLACES : state.searchResults;
       state.dropdownPlaces = places;
-      let html = '<p class="suggestions__label">' + (mode === "popular" ? "Popular places" : "Places") + "</p>";
+      let html = '<p class="suggestions__label">' + escapeHTML(mode === "popular" ? t("popularPlaces") : t("placesListLabel")) + "</p>";
       places.forEach(function (place, i) {
         html += '<button class="suggestion" type="button" role="option" id="suggestion-' + i + '" data-index="' + i + '" aria-selected="false">' +
           '<span class="suggestion__flag" aria-hidden="true">' + flagEmoji(place.country_code) + "</span>" +
@@ -277,10 +304,10 @@
     } else {
       state.dropdownPlaces = [];
       const messages = {
-        loading: "Searching places…",
-        hint: "Keep typing to search for a city.",
-        empty: "No places found. Try a different spelling.",
-        error: "Could not search right now. Check your connection and try again."
+        loading: t("searchSearching"),
+        hint: t("searchHint"),
+        empty: t("searchEmpty"),
+        error: t("searchError")
       };
       el.suggestions.innerHTML = '<p class="suggestions__empty">' + messages[mode] + "</p>";
     }
@@ -329,7 +356,7 @@
     const params = new URLSearchParams({
       name: query,
       count: "6",
-      language: "en",
+      language: currentLanguage,
       format: "json"
     });
     const data = await fetchJSON(GEOCODE_URL + "?" + params.toString(), 9000);
@@ -461,7 +488,7 @@
     const opts = options || {};
     if (!("geolocation" in navigator)) {
       if (opts.fallbackToDefault) loadWeather(DEFAULT_PLACE);
-      else showToast("Location is not available in this browser. Search for a city instead.");
+      else showToast(t("toastLocUnavailable"));
       return;
     }
     if (el.locateBtn.disabled) return;
@@ -472,8 +499,8 @@
       const latitude = position.coords.latitude;
       const longitude = position.coords.longitude;
       let place = {
-        name: "Your location",
-        country: "Nearby",
+        name: "",
+        country: "",
         country_code: "",
         admin1: "",
         latitude: latitude,
@@ -484,14 +511,14 @@
         const params = new URLSearchParams({
           latitude: String(latitude),
           longitude: String(longitude),
-          localityLanguage: "en"
+          localityLanguage: currentLanguage
         });
         const data = await fetchJSON(REVERSE_URL + "?" + params.toString(), 7000);
-        const name = data.city || data.locality || data.principalSubdivision || "Your location";
+        const name = data.city || data.locality || data.principalSubdivision || "";
         const admin1 = data.principalSubdivision && data.principalSubdivision !== name ? data.principalSubdivision : "";
         place = {
           name: name,
-          country: data.countryName || "Nearby",
+          country: data.countryName || "",
           country_code: data.countryCode || "",
           admin1: admin1,
           latitude: latitude,
@@ -509,9 +536,9 @@
         loadWeather(DEFAULT_PLACE);
         return;
       }
-      let message = "Could not get your location. Search for a city instead.";
-      if (error && error.code === 1) message = "Location access is blocked. Allow it in your browser, or search for a city.";
-      else if (error && error.code === 3) message = "Finding your location took too long. Try again or search for a city.";
+      let message = t("toastLocFail");
+      if (error && error.code === 1) message = t("toastLocBlocked");
+      else if (error && error.code === 3) message = t("toastLocTimeout");
       showToast(message);
     }, {
       enableHighAccuracy: false,
@@ -571,12 +598,50 @@
   function setHourlyHours(hours) {
     state.hourlyHours = hours === 48 ? 48 : 24;
     updateToggle(el.hourlyRangeToggle, "data-hours", state.hourlyHours);
-    setText($("hourlyTitle"), "The next " + state.hourlyHours + " hours");
+    setText($("hourlyTitle"), t("nextHours", { n: state.hourlyHours }));
     if (state.weather) renderHourly(state.weather);
+  }
+
+  function rerenderAll() {
+    if (el.langSelect) el.langSelect.value = state.prefs.lang;
+    setText($("hourlyTitle"), t("nextHours", { n: state.hourlyHours }));
+    updateClock();
+    renderFavorites();
+    if (state.weather) {
+      renderWeather(state.weather);
+      renderMetrics();
+      renderAlerts(state.weather, state.air);
+      renderAqiForecast(state.airHourly);
+    } else {
+      renderMoonPhase(null);
+    }
+    if (state.exactSpots) renderExactSpots(state.exactSpots);
+    else if (el.exactStatus) el.exactStatus.textContent = t("exactStatusIdle");
+    if (state.places && state.placesCtx) renderPlaces(state.places, state.placesCtx);
+    else if (el.placesStatus) el.placesStatus.textContent = t("placesStatusIdle");
+    if (el.astroEvents && state.astronomyStatus !== "ready") renderAstronomy();
+    if (state.dropdownMode !== "closed") renderSuggestions(state.dropdownMode);
+  }
+
+  function applyLang(code) {
+    const chosen = setLanguage(code);
+    state.prefs.lang = chosen;
+    savePrefs();
+    translatePage();
+    rerenderAll();
   }
 
   function bindControls() {
     applyTheme(state.prefs.theme);
+    setLanguage(state.prefs.lang);
+    translatePage();
+    if (el.langSelect) {
+      el.langSelect.innerHTML = LANGUAGES.map(function (lang) {
+        return '<option value="' + lang.code + '">' + lang.name + "</option>";
+      }).join("");
+      el.langSelect.value = state.prefs.lang;
+      el.langSelect.addEventListener("change", function () { applyLang(el.langSelect.value); });
+    }
 
     if (el.unitToggle) {
       el.unitToggle.addEventListener("click", function (event) {
@@ -638,7 +703,7 @@
 
   async function shareWeatherImage() {
     const w = state.weather;
-    if (!w || !w.current) { showToast("Wait for the weather to load, then try again."); return; }
+    if (!w || !w.current) { showToast(t("toastWait")); return; }
     const light = state.prefs.theme === "light";
     const cur = w.current;
     const daily = w.daily || {};
@@ -669,7 +734,7 @@
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
 
-    text("SKYLIGHT  \u00B7  WEATHER ALMANAC", 72, 84, "600 22px " + CARD_FONT, c.accent);
+    text(t("cardBrand"), 72, 84, "600 22px " + CARD_FONT, c.accent);
     text(fitText(ctx, place.name || "Weather", 660), 72, 168, "700 62px " + CARD_SERIF, c.fg);
     const meta = [place.country, formatLocalClock(w).date].filter(Boolean).join("  \u00B7  ");
     text(meta, 72, 208, "400 24px " + CARD_FONT, c.muted);
@@ -684,7 +749,7 @@
     text(fitText(ctx, info.label, 640), 72, 452, "600 34px " + CARD_FONT, c.accent);
     const hi = daily.temperature_2m_max ? tempText(daily.temperature_2m_max[0]) : "\u2014";
     const lo = daily.temperature_2m_min ? tempText(daily.temperature_2m_min[0]) : "\u2014";
-    text("Feels like " + tempText(cur.apparent_temperature) + "   \u00B7   High " + hi + "   \u00B7   Low " + lo, 72, 494, "400 24px " + CARD_FONT, c.cool);
+    text(t("cardLine", { feels: tempText(cur.apparent_temperature), high: hi, low: lo }), 72, 494, "400 24px " + CARD_FONT, c.cool);
 
     try {
       const icon = await loadSvgImage(weatherIcon(cur.weather_code, cur.is_day !== 0, 260));
@@ -692,10 +757,10 @@
     } catch (e) { /* The card still works without the icon. */ }
 
     const stats = [
-      ["Humidity", isNum(cur.relative_humidity_2m) ? Math.round(cur.relative_humidity_2m) + "%" : "\u2014"],
-      ["Wind", windSpeedText(cur.wind_speed_10m)],
-      ["UV index", daily.uv_index_max && isNum(daily.uv_index_max[0]) ? String(Math.round(daily.uv_index_max[0])) : "\u2014"],
-      ["Air quality", state.air && isNum(state.air.us_aqi) ? Math.round(state.air.us_aqi) + " AQI" : "\u2014"]
+      [t("cardHumidity"), isNum(cur.relative_humidity_2m) ? Math.round(cur.relative_humidity_2m) + "%" : "\u2014"],
+      [t("cardWind"), windSpeedText(cur.wind_speed_10m)],
+      [t("cardUv"), daily.uv_index_max && isNum(daily.uv_index_max[0]) ? String(Math.round(daily.uv_index_max[0])) : "\u2014"],
+      [t("cardAir"), state.air && isNum(state.air.us_aqi) ? Math.round(state.air.us_aqi) + " AQI" : "\u2014"]
     ];
     stats.forEach(function (item, i) {
       const x = 760 + (i % 2) * 190;
@@ -704,20 +769,20 @@
       text(item[1], x, y + 30, "600 26px " + CARD_FONT, c.fg);
     });
 
-    text("Data by Open-Meteo", 72, 580, "400 18px " + CARD_FONT, c.muted);
+    text(t("cardDataBy"), 72, 580, "400 18px " + CARD_FONT, c.muted);
     ctx.textAlign = "right";
     text("skylight-weather", W - 72, 580, "400 18px " + CARD_FONT, c.muted);
     ctx.textAlign = "left";
 
     const blob = await new Promise(function (resolve) { canvas.toBlob(resolve, "image/png"); });
-    if (!blob) { showToast("Could not create the image."); return; }
+    if (!blob) { showToast(t("toastImageFail")); return; }
     const safe = (place.name || "weather").replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase();
     const fileName = "skylight-" + (safe || "weather") + ".png";
     const file = new File([blob], fileName, { type: "image/png" });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: "Skylight weather", text: (place.name || "Weather") + " \u00B7 " + tempText(cur.temperature_2m) + " \u00B7 " + info.label });
-        showToast("Weather card shared.");
+        await navigator.share({ files: [file], title: t("cardShareTitle"), text: (place.name || t("cardShareTitle")) + " \u00B7 " + tempText(cur.temperature_2m) + " \u00B7 " + info.label });
+        showToast(t("toastShared"));
         return;
       } catch (err) {
         if (err && err.name === "AbortError") return;
@@ -735,7 +800,7 @@
     a.click();
     a.remove();
     window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    showToast("Weather card saved.");
+    showToast(t("toastSaved"));
   }
 
   /* ------------------------------------------------------------------------
@@ -909,6 +974,7 @@
 
     initScene();
     bindEvents();
+    el.langSelect = $("langSelect");
     bindControls();
 
     const storedUnit = storageGet(STORAGE_UNIT);
@@ -933,7 +999,7 @@
     const sharedName = params.get("name");
     if (Number.isFinite(sharedLat) && Number.isFinite(sharedLon)) {
       loadWeather({
-        name: sharedName || "Shared place",
+        name: sharedName || t("sharedPlace"),
         country: "",
         country_code: "",
         admin1: "",
@@ -968,9 +1034,9 @@
     const list = getFavorites();
     if (!list.length) { el.favorites.hidden = true; el.favorites.innerHTML = ""; return; }
     el.favorites.hidden = false;
-    el.favorites.innerHTML = '<span class="favorites__label">Favorites:</span>' + list.map(function (p, i) {
+    el.favorites.innerHTML = '<span class="favorites__label">' + escapeHTML(t("favoritesLabel")) + '</span>' + list.map(function (p, i) {
       return '<button class="fav-chip" type="button" data-index="' + i + '">' + escapeHTML(p.name) + '</button>' +
-        '<button class="fav-remove" type="button" data-index="' + i + '" aria-label="Remove ' + escapeHTML(p.name) + '">×</button>';
+        '<button class="fav-remove" type="button" data-index="' + i + '" aria-label="' + escapeHTML(t("favRemove", { name: p.name })) + '">×</button>';
     }).join("");
     el.favorites.querySelectorAll(".fav-chip").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -994,13 +1060,13 @@
     if (!state.place) return;
     const list = getFavorites();
     if (list.some(function (p) { return p.name === state.place.name && p.latitude === state.place.latitude; })) {
-      showToast("Already saved.");
+      showToast(t("toastAlreadySaved"));
       return;
     }
     list.push(state.place);
     saveFavorites(list);
     renderFavorites();
-    showToast("Saved to favorites.");
+    showToast(t("toastSavedFav"));
   }
 
   function updateShareUrl(place) {

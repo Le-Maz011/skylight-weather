@@ -43,35 +43,14 @@
     { name: "Sydney", country: "Australia", country_code: "AU", admin1: "New South Wales", latitude: -33.8688, longitude: 151.2093 }
   ];
 
-  const WEATHER_CODES = {
-    0: { label: "Clear sky", kind: "clear" },
-    1: { label: "Mainly clear", kind: "clear" },
-    2: { label: "Partly cloudy", kind: "partly" },
-    3: { label: "Overcast", kind: "cloudy" },
-    45: { label: "Fog", kind: "fog" },
-    48: { label: "Freezing fog", kind: "fog" },
-    51: { label: "Light drizzle", kind: "drizzle" },
-    53: { label: "Drizzle", kind: "drizzle" },
-    55: { label: "Heavy drizzle", kind: "rain" },
-    56: { label: "Freezing drizzle", kind: "drizzle" },
-    57: { label: "Freezing drizzle", kind: "rain" },
-    61: { label: "Light rain", kind: "rain" },
-    63: { label: "Rain", kind: "rain" },
-    65: { label: "Heavy rain", kind: "rain" },
-    66: { label: "Freezing rain", kind: "rain" },
-    67: { label: "Heavy freezing rain", kind: "rain" },
-    71: { label: "Light snow", kind: "snow" },
-    73: { label: "Snow", kind: "snow" },
-    75: { label: "Heavy snow", kind: "snow" },
-    77: { label: "Snow grains", kind: "snow" },
-    80: { label: "Light showers", kind: "rain" },
-    81: { label: "Rain showers", kind: "rain" },
-    82: { label: "Heavy showers", kind: "rain" },
-    85: { label: "Snow showers", kind: "snow" },
-    86: { label: "Heavy snow showers", kind: "snow" },
-    95: { label: "Thunderstorm", kind: "storm" },
-    96: { label: "Thunderstorm with hail", kind: "storm" },
-    99: { label: "Severe thunderstorm", kind: "storm" }
+  const WEATHER_KINDS = {
+    0: "clear", 1: "clear", 2: "partly", 3: "cloudy",
+    45: "fog", 48: "fog",
+    51: "drizzle", 53: "drizzle", 55: "rain", 56: "drizzle", 57: "rain",
+    61: "rain", 63: "rain", 65: "rain", 66: "rain", 67: "rain",
+    71: "snow", 73: "snow", 75: "snow", 77: "snow",
+    80: "rain", 81: "rain", 82: "rain", 85: "snow", 86: "snow",
+    95: "storm", 96: "storm", 99: "storm"
   };
 
   const state = {
@@ -97,7 +76,7 @@
     placesStatus: "idle",
     astronomy: null,
     astronomyStatus: "idle",
-    prefs: { windUnit: "kmh", visUnit: "km", theme: "dark" },
+    prefs: { windUnit: "kmh", visUnit: "km", theme: "dark", lang: "en" },
     history: null
   };
 
@@ -107,7 +86,9 @@
     if (p.windUnit === "mph") state.prefs.windUnit = "mph";
     if (p.visUnit === "mi") state.prefs.visUnit = "mi";
     if (p.theme === "light") state.prefs.theme = "light";
+    if (p.lang) state.prefs.lang = languageInfo(p.lang).code;
   } catch (e) {}
+  setLanguage(state.prefs.lang);
   let searchTimer = 0;
   let toastTimer = 0;
   let clockTimer = 0;
@@ -238,14 +219,15 @@
   function formatLocalClock(weather) {
     const zone = weather.timezone;
     const now = new Date();
+    const locale = currentLocale();
     try {
-      const date = new Intl.DateTimeFormat("en-GB", {
+      const date = new Intl.DateTimeFormat(locale, {
         timeZone: zone, weekday: "long", day: "numeric", month: "long"
       }).format(now);
-      const time24 = new Intl.DateTimeFormat("en-GB", {
+      const time24 = new Intl.DateTimeFormat(locale, {
         timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
       }).format(now);
-      const time12 = new Intl.DateTimeFormat("en-US", {
+      const time12 = new Intl.DateTimeFormat(currentLanguage === "en" ? "en-US" : locale, {
         timeZone: zone, hour: "numeric", minute: "2-digit", hour12: true
       }).format(now);
       return { date: date, time24: time24, time12: time12 };
@@ -266,10 +248,11 @@
      Weather descriptions & icons
      ------------------------------------------------------------------------ */
   function weatherInfo(code, isDay) {
-    const base = WEATHER_CODES[code] || { label: "Unsettled", kind: "cloudy" };
+    const known = Object.prototype.hasOwnProperty.call(WEATHER_KINDS, code);
+    const base = { kind: known ? WEATHER_KINDS[code] : "cloudy" };
     const day = Boolean(isDay);
     const result = {
-      label: base.label,
+      label: known ? t("wc" + code) : t("wcUnsettled"),
       iconType: "cloudy",
       sky: day ? "cloudy-day" : "cloudy-night",
       intensity: ""
@@ -387,55 +370,56 @@
 
     let skyLine;
     if (snow && maxRain >= 30) {
-      skyLine = "Snow may fall within 12 hours — dress warm and allow extra travel time.";
+      skyLine = t("summarySkySnow");
     } else if (storm && maxRain >= 35) {
-      skyLine = "Thunderstorms are possible later — keep an eye on the sky.";
+      skyLine = t("summarySkyStorm");
     } else if (maxRain >= 65) {
-      skyLine = "Rain is likely in the next 12 hours — take an umbrella.";
+      skyLine = t("summarySkyRainHigh");
     } else if (maxRain >= 35) {
-      skyLine = "There is a fair chance of rain later — keep an umbrella handy.";
+      skyLine = t("summarySkyRainSome");
     } else if (maxRain >= 15) {
-      skyLine = "A passing shower is possible later, but most hours stay dry.";
+      skyLine = t("summarySkyRainLight");
     } else {
-      skyLine = "Dry skies should hold for the next 12 hours.";
+      skyLine = t("summarySkyDry");
     }
 
     let comfortLine;
-    if (feels <= 0) comfortLine = "It feels freezing, so wrap up warm.";
-    else if (feels < 9) comfortLine = "It feels chilly, so take a warm layer.";
-    else if (feels < 16) comfortLine = "A light layer should feel just right.";
-    else if (feels < 24) comfortLine = "It feels mild and comfortable.";
-    else if (feels < 30) comfortLine = "It is warm out — keep water close.";
-    else comfortLine = "It is hot out — stay cool and hydrated.";
+    if (feels <= 0) comfortLine = t("summaryComfortFreezing");
+    else if (feels < 9) comfortLine = t("summaryComfortChilly");
+    else if (feels < 16) comfortLine = t("summaryComfortLight");
+    else if (feels < 24) comfortLine = t("summaryComfortMild");
+    else if (feels < 30) comfortLine = t("summaryComfortWarm");
+    else comfortLine = t("summaryComfortHot");
 
     return skyLine + " " + comfortLine;
   }
 
   function uvLabel(value) {
-    if (value <= 2) return "Low";
-    if (value <= 5) return "Moderate";
-    if (value <= 7) return "High";
-    if (value <= 10) return "Very high";
-    return "Extreme";
+    if (value <= 2) return t("uvLow");
+    if (value <= 5) return t("uvModerate");
+    if (value <= 7) return t("uvHigh");
+    if (value <= 10) return t("uvVeryHigh");
+    return t("uvExtreme");
   }
 
   function aqiInfo(value) {
     if (!isNum(value)) return null;
-    if (value <= 50) return { label: "Good", color: "#2f9e62" };
-    if (value <= 100) return { label: "Moderate", color: "#d98a1f" };
-    if (value <= 150) return { label: "Unhealthy for some", color: "#d96a2b" };
-    if (value <= 200) return { label: "Unhealthy", color: "#cf4444" };
-    if (value <= 300) return { label: "Very unhealthy", color: "#8b5fd6" };
-    return { label: "Hazardous", color: "#b03060" };
+    if (value <= 50) return { label: t("aqiGood"), color: "#2f9e62" };
+    if (value <= 100) return { label: t("aqiModerate"), color: "#d98a1f" };
+    if (value <= 150) return { label: t("aqiUnhealthySome"), color: "#d96a2b" };
+    if (value <= 200) return { label: t("aqiUnhealthy"), color: "#cf4444" };
+    if (value <= 300) return { label: t("aqiVeryUnhealthy"), color: "#8b5fd6" };
+    return { label: t("aqiHazardous"), color: "#b03060" };
   }
 
   /* ------------------------------------------------------------------------
      Rendering — hero, clock, hourly, daily, sun, metrics
      ------------------------------------------------------------------------ */
   function renderPlace(place) {
-    setText(el.placeName, place.name || "Your location");
-    setText(el.placeCountry, place.country || "Nearby");
-    document.title = (place.name || "Weather") + " · Skylight";
+    const name = place.name || t("yourLocation");
+    setText(el.placeName, name);
+    setText(el.placeCountry, place.country || t("nearby"));
+    document.title = t("docTitle", { name: name });
   }
 
   function renderWeather(weather) {
@@ -456,11 +440,14 @@
 
     renderPlace(state.place);
     updateClock();
-    setText(el.updatedText, "Updated " + formatTime(current.time));
+    setText(el.updatedText, t("updatedAt", { time: formatTime(current.time) }));
     setText(el.conditionText, info.label);
     setText(el.tempValue, isNum(tempC) ? String(tempNumber(tempC)) : "--");
     setText(el.tempUnit, state.unit === "f" ? "F" : "C");
-    el.heroTemp.setAttribute("aria-label", "Current temperature: " + tempText(tempC).replace("°", " degrees") + (state.unit === "f" ? " Fahrenheit" : " Celsius"));
+    el.heroTemp.setAttribute("aria-label", t("tempAriaLabel", {
+      v: tempText(tempC).replace("°", ""),
+      unit: state.unit === "f" ? t("unitFahrenheit") : t("unitCelsius")
+    }));
     setText(el.feelsLike, tempText(current.apparent_temperature));
     setText(el.highTemp, tempText(highC));
     setText(el.lowTemp, tempText(lowC));
@@ -480,19 +467,19 @@
 
     setText(el.humidityValue, isNum(humidity) ? Math.round(humidity) + "%" : "—");
     setText(el.humiditySub, isNum(humidity)
-      ? (humidity < 30 ? "Dry air" : humidity < 60 ? "Comfortable" : humidity < 80 ? "Humid" : "Very humid")
-      : "Relative humidity");
+      ? (humidity < 30 ? t("humidityDry") : humidity < 60 ? t("humidityComfortable") : humidity < 80 ? t("humidityHumid") : t("humidityVeryHumid"))
+      : t("subHumidity"));
 
     setText(el.windValue, windSpeedText(wind));
-    setText(el.windSub, (direction ? direction + " wind" : "Wind") + (isNum(gusts) ? " · gusts " + windSpeedText(gusts) : ""));
+    setText(el.windSub, (direction ? t("windDir", { dir: direction }) : t("windPlain")) + (isNum(gusts) ? " · " + t("gusts", { v: windSpeedText(gusts) }) : ""));
 
     setText(el.rainValue, isNum(rainNow) ? Math.round(rainNow) + "%" : "—");
-    setText(el.rainSub, "Chance this hour");
+    setText(el.rainSub, t("chanceThisHour"));
 
     setText(el.cloudValue, isNum(clouds) ? Math.round(clouds) + "%" : "—");
     setText(el.cloudSub, isNum(clouds)
-      ? (clouds <= 15 ? "Mostly clear" : clouds <= 50 ? "Some clouds" : clouds <= 85 ? "Mostly cloudy" : "Overcast")
-      : "Across the sky");
+      ? (clouds <= 15 ? t("cloudMostlyClear") : clouds <= 50 ? t("cloudSome") : clouds <= 85 ? t("cloudMostlyCloudy") : t("cloudOvercast"))
+      : t("subCloud"));
 
     renderHourly(weather);
     renderDaily(weather);
@@ -617,7 +604,7 @@
       if (isKey) {
         const labelY = clamp(p.y - 13, 17, curveBase - 8);
         svg += '<text x="' + fx(p.x) + '" y="' + fx(labelY) + '" text-anchor="middle" font-family="DM Sans, system-ui, sans-serif" font-size="12.5" font-weight="600" fill="' + ink + '">' + Math.round(chart.temps[i]) + "°</text>";
-        const hour = i === 0 ? "Now" : formatTime(chart.times[i]);
+        const hour = i === 0 ? t("now") : formatTime(chart.times[i]);
         svg += '<text x="' + fx(p.x) + '" y="' + hourY + '" text-anchor="middle" font-family="DM Sans, system-ui, sans-serif" font-size="11" font-weight="500" fill="' + (i === 0 ? ink : inkSoft) + '">' + hour + "</text>";
       }
     }
@@ -626,10 +613,15 @@
     container.innerHTML = svg;
 
     const maxRain = Math.max.apply(null, chart.rain);
-    const unitName = state.unit === "f" ? "Fahrenheit" : "Celsius";
-    container.setAttribute("aria-label",
-      "Next 24 hours in " + unitName + ". Now " + Math.round(chart.temps[0]) + " degrees, high " + Math.round(maxTemp) +
-      " and low " + Math.round(minTemp) + ". Rain chance peaks at " + Math.round(maxRain) + " percent.");
+    const unitName = state.unit === "f" ? t("unitFahrenheit") : t("unitCelsius");
+    container.setAttribute("aria-label", t("chartAria", {
+      n: n,
+      unit: unitName,
+      now: Math.round(chart.temps[0]),
+      high: Math.round(maxTemp),
+      low: Math.round(minTemp),
+      rain: Math.round(maxRain)
+    }));
   }
 
   function renderDaily(weather) {
@@ -640,8 +632,8 @@
     const weekMin = Math.min.apply(null, lows);
     const weekMax = Math.max.apply(null, highs);
     const weekRange = Math.max(weekMax - weekMin, 1);
-    const weekdayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
-    const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+    const weekdayFormat = new Intl.DateTimeFormat(currentLocale(), { weekday: "short", timeZone: "UTC" });
+    const dateFormat = new Intl.DateTimeFormat(currentLocale(), { day: "numeric", month: "short", timeZone: "UTC" });
     let html = "";
 
     for (let i = 0; i < count; i += 1) {
@@ -660,12 +652,12 @@
       }
 
       html += '<div class="day' + (i === 0 ? " is-today" : "") + '" role="listitem">' +
-        '<div class="day__name"><span class="day__label">' + (i === 0 ? "Today" : weekdayFormat.format(date)) + '</span><span class="day__date">' + dateFormat.format(date) + "</span></div>" +
+        '<div class="day__name"><span class="day__label">' + (i === 0 ? t("dailyToday") : weekdayFormat.format(date)) + '</span><span class="day__date">' + dateFormat.format(date) + "</span></div>" +
         '<div class="day__condition"><span class="day__icon">' + weatherIcon(daily.weather_code[i], true, 26) + '</span><span class="day__text">' + escapeHTML(info.label) + "</span></div>" +
         (isNum(pop)
-          ? '<div class="day__rain" title="Chance of rain"><span>' + rainDroplet(11) + "</span><span>" + Math.round(pop) + "%</span></div>"
+          ? '<div class="day__rain" title="' + escapeHTML(t("rainTitle")) + '"><span>' + rainDroplet(11) + "</span><span>" + Math.round(pop) + "%</span></div>"
           : '<div class="day__rain day__rain--none">—</div>') +
-        '<div class="day__temp" aria-label="Low ' + tempText(low) + ", high " + tempText(high) + '">' +
+        '<div class="day__temp" aria-label="' + escapeHTML(t("dailyAria", { low: tempText(low), high: tempText(high) })) + '">' +
         '<span class="day__low">' + tempText(low) + "</span>" +
         '<span class="day__bar" aria-hidden="true"><span style="left:' + fx(left) + "%;width:" + fx(width) + '%"></span></span>' +
         '<span class="day__high">' + tempText(high) + "</span></div>" +
@@ -684,7 +676,7 @@
     const now = parseLocal(weather.current.time);
 
     if (!sunrise || !sunset || !Number.isFinite(rise) || !Number.isFinite(set) || set <= rise) {
-      el.sunArc.innerHTML = '<div class="sun__empty">Sunrise and sunset are not available for this location today.</div>';
+      el.sunArc.innerHTML = '<div class="sun__empty">' + escapeHTML(t("sunMissing")) + '</div>';
       el.sunArc.removeAttribute("aria-label");
       setText(el.sunNote, "");
       setText(el.sunriseTime, "—");
@@ -711,12 +703,16 @@
     const paper = tone("--paper");
 
     let note;
-    if (isUp) note = "The sun is up · " + formatDuration(set - now) + " of daylight left";
-    else if (now < rise) note = "Before sunrise · the sun rises in " + formatDuration(rise - now);
-    else note = "The sun has set for today.";
+    if (isUp) note = t("sunUp", { d: formatDuration(set - now) });
+    else if (now < rise) note = t("sunBefore", { d: formatDuration(rise - now) });
+    else note = t("sunSet");
 
     el.sunArc.innerHTML =
-      '<svg viewBox="0 0 260 150" role="img" aria-label="' + escapeHTML("Sun path. Sunrise at " + formatTime(sunrise) + ", sunset at " + formatTime(sunset) + (isUp ? ", the sun is above the horizon." : ", the sun is below the horizon.")) + '">' +
+      '<svg viewBox="0 0 260 150" role="img" aria-label="' + escapeHTML(t("sunAria", {
+        rise: formatTime(sunrise),
+        set: formatTime(sunset),
+        state: isUp ? t("sunAriaUp") : t("sunAriaDown")
+      })) + '">' +
       "<defs>" +
       '<linearGradient id="sunFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + accent + '" stop-opacity=".16"/><stop offset="1" stop-color="' + accent + '" stop-opacity="0"/></linearGradient>' +
       '<radialGradient id="sunMarkerGlow"><stop offset="0" stop-color="' + accent + '" stop-opacity=".55"/><stop offset="1" stop-color="' + accent + '" stop-opacity="0"/></radialGradient>' +
@@ -752,13 +748,13 @@
     setText(el.uvValue, isNum(uv) ? String(Math.round(uv)) : "—");
     if (isNum(uv)) {
       const peak = isNum(uvMax) ? Math.round(uvMax) : Math.round(uv);
-      setText(el.uvSub, uvLabel(uv) + " · peak " + peak + " today");
+      setText(el.uvSub, t("uvSub", { label: uvLabel(uv), peak: peak }));
     } else {
-      setText(el.uvSub, "Not available");
+      setText(el.uvSub, t("notAvailable"));
     }
 
     setText(el.pressureValue, isNum(current.pressure_msl) ? String(Math.round(current.pressure_msl)) : "—");
-    setText(el.pressureSub, "Sea-level pressure");
+    setText(el.pressureSub, t("seaLevelPressure"));
 
     const visibilityM = isNum(current.visibility) ? current.visibility : (hourly.visibility ? hourly.visibility[index] : null);
     if (isNum(visibilityM)) {
@@ -771,15 +767,15 @@
         setText(el.visValue, km >= 10 ? String(Math.round(km)) : km.toFixed(1));
         setText(el.visUnit, "km");
       }
-      setText(el.visSub, km >= 10 ? "Excellent" : km >= 4 ? "Good" : km >= 1 ? "Moderate" : "Poor");
+      setText(el.visSub, km >= 10 ? t("visExcellent") : km >= 4 ? t("visGood") : km >= 1 ? t("visModerate") : t("visPoor"));
     } else {
       setText(el.visValue, "—");
-      setText(el.visSub, "Not available");
+      setText(el.visSub, t("notAvailable"));
     }
 
     if (state.airStatus === "loading") {
       setText(el.aqiValue, "—");
-      setText(el.aqiSub, "Fetching air quality…");
+      setText(el.aqiSub, t("fetchingAir"));
       el.aqiDot.style.background = "var(--ink-3)";
       el.aqiDot.style.boxShadow = "none";
     } else if (state.airStatus === "ready" && state.air && isNum(state.air.us_aqi)) {
@@ -791,7 +787,7 @@
       el.aqiDot.style.boxShadow = "0 0 8px " + info.color;
     } else {
       setText(el.aqiValue, "—");
-      setText(el.aqiSub, state.airStatus === "error" ? "Not available" : "Fetching air quality…");
+      setText(el.aqiSub, state.airStatus === "error" ? t("notAvailable") : t("fetchingAir"));
       el.aqiDot.style.background = "var(--ink-3)";
       el.aqiDot.style.boxShadow = "none";
     }
@@ -803,28 +799,28 @@
     if (!el.pollenValue) return;
     const air = state.air;
     const species = [
-      { key: "alder_pollen", label: "Alder" },
-      { key: "birch_pollen", label: "Birch" },
-      { key: "grass_pollen", label: "Grass" },
-      { key: "mugwort_pollen", label: "Mugwort" },
-      { key: "olive_pollen", label: "Olive" },
-      { key: "ragweed_pollen", label: "Ragweed" }
+      { key: "alder_pollen", label: t("pollenAlder") },
+      { key: "birch_pollen", label: t("pollenBirch") },
+      { key: "grass_pollen", label: t("pollenGrass") },
+      { key: "mugwort_pollen", label: t("pollenMugwort") },
+      { key: "olive_pollen", label: t("pollenOlive") },
+      { key: "ragweed_pollen", label: t("pollenRagweed") }
     ];
     if (!air) {
       setText(el.pollenValue, "—");
-      setText(el.pollenSub, state.airStatus === "loading" ? "Fetching pollen…" : "Not available");
+      setText(el.pollenSub, state.airStatus === "loading" ? t("pollenFetching") : t("pollenNotAvailable"));
       return;
     }
     const present = species.filter(function (sp) { return isNum(air[sp.key]); });
     if (!present.length) {
       setText(el.pollenValue, "—");
-      setText(el.pollenSub, "Not available (Europe only)");
+      setText(el.pollenSub, t("pollenEuropeOnly"));
       return;
     }
     const total = present.reduce(function (sum, sp) { return sum + air[sp.key]; }, 0);
     const top = present.reduce(function (a, b) { return air[a.key] >= air[b.key] ? a : b; });
     setText(el.pollenValue, Math.round(total));
-    setText(el.pollenSub, top.label + " · " + Math.round(air[top.key]) + " grains/m³");
+    setText(el.pollenSub, t("pollenSub", { species: top.label, v: Math.round(air[top.key]) }));
   }
 
   /* ------------------------------------------------------------------------
@@ -847,17 +843,17 @@
     const aqi = air && isNum(air.us_aqi) ? Math.round(air.us_aqi) : null;
     const info = aqi != null ? aqiInfo(aqi) : null;
     if (aqi == null) {
-      el.airGuide.innerHTML = '<p class="air-guide__title">Air quality guide</p><p class="air-guide__empty">' +
-        (state.airStatus === "loading" ? "Fetching air quality…" : "Air quality is not available for this spot.") + '</p>';
+      el.airGuide.innerHTML = '<p class="air-guide__title">' + escapeHTML(t("airGuideTitle")) + '</p><p class="air-guide__empty">' +
+        escapeHTML(state.airStatus === "loading" ? t("fetchingAir") : t("airGuideNA")) + '</p>';
       return;
     }
 
     const rows = [
-      { name: "Walking", good: aqi <= 100, limit: aqi <= 150 },
-      { name: "Running or cycling", good: aqi <= 50, limit: aqi <= 100 },
-      { name: "Children and older adults", good: aqi <= 50, limit: aqi <= 100 },
-      { name: "Outdoor sport", good: aqi <= 50, limit: aqi <= 100 },
-      { name: "Masks outdoors", good: aqi <= 100, limit: aqi <= 200 }
+      { name: t("actWalking"), good: aqi <= 100, limit: aqi <= 150 },
+      { name: t("actRunning"), good: aqi <= 50, limit: aqi <= 100 },
+      { name: t("actChildren"), good: aqi <= 50, limit: aqi <= 100 },
+      { name: t("actSport"), good: aqi <= 50, limit: aqi <= 100 },
+      { name: t("actMasks"), good: aqi <= 100, limit: aqi <= 200 }
     ];
 
     let html = '<div class="air-guide__head"><span class="air-guide__dot" style="background:' + info.color + ';box-shadow:0 0 8px ' + info.color + '"></span>' +
@@ -866,7 +862,7 @@
     const pollutantDefs = [
       { key: "pm2_5", label: "PM2.5", fmt: function (v) { return v.toFixed(1); } },
       { key: "pm10", label: "PM10", fmt: function (v) { return v.toFixed(1); } },
-      { key: "ozone", label: "Ozone", fmt: Math.round },
+      { key: "ozone", label: t("ozone"), fmt: Math.round },
       { key: "nitrogen_dioxide", label: "NO₂", fmt: Math.round },
       { key: "sulphur_dioxide", label: "SO₂", fmt: Math.round },
       { key: "carbon_monoxide", label: "CO", fmt: Math.round }
@@ -882,7 +878,7 @@
 
     html += '<ul class="air-guide__list">';
     rows.forEach(function (row) {
-      const status = row.good ? "Good" : (row.limit ? "Limit" : "Avoid");
+      const status = row.good ? t("statusGood") : (row.limit ? t("statusLimit") : t("statusAvoid"));
       const cls = row.good ? "is-good" : (row.limit ? "is-limit" : "is-avoid");
       html += '<li class="' + cls + '"><span>' + escapeHTML(row.name) + '</span><strong>' + status + '</strong></li>';
     });
@@ -904,18 +900,18 @@
     if (!state.place) return;
     state.exactStatus = "loading";
     state.placesStatus = "loading";
-    if (el.exactStatus) el.exactStatus.textContent = "Loading nearby spots…";
-    if (el.placesStatus) el.placesStatus.textContent = "Loading places…";
+    if (el.exactStatus) el.exactStatus.textContent = t("loadingSpots");
+    if (el.placesStatus) el.placesStatus.textContent = t("loadingPlaces");
     if (el.exactGrid) el.exactGrid.innerHTML = "";
     if (el.placesList) el.placesList.innerHTML = "";
 
     const center = state.place;
     const points = [
-      { key: "centre", label: "City centre", lat: center.latitude, lon: center.longitude },
-      { key: "north", label: "North", lat: center.latitude + 0.05, lon: center.longitude },
-      { key: "south", label: "South", lat: center.latitude - 0.05, lon: center.longitude },
-      { key: "east", label: "East", lat: center.latitude, lon: center.longitude + 0.065 },
-      { key: "west", label: "West", lat: center.latitude, lon: center.longitude - 0.065 }
+      { key: "centre", label: t("cityCentre"), lat: center.latitude, lon: center.longitude },
+      { key: "north", label: t("north"), lat: center.latitude + 0.05, lon: center.longitude },
+      { key: "south", label: t("south"), lat: center.latitude - 0.05, lon: center.longitude },
+      { key: "east", label: t("east"), lat: center.latitude, lon: center.longitude + 0.065 },
+      { key: "west", label: t("west"), lat: center.latitude, lon: center.longitude - 0.065 }
     ];
 
     try {
@@ -943,7 +939,7 @@
       const airList = Array.isArray(airData) ? airData : [airData];
 
       const reverseList = await Promise.all(points.map(function (p) {
-        const q = new URLSearchParams({ latitude: String(p.lat), longitude: String(p.lon), localityLanguage: "en" });
+        const q = new URLSearchParams({ latitude: String(p.lat), longitude: String(p.lon), localityLanguage: currentLanguage });
         return fetchJSON(REVERSE_URL + "?" + q.toString(), 7000).catch(function () { return null; });
       }));
 
@@ -979,18 +975,18 @@
       fetchPlaces(center, spots);
     } catch (error) {
       state.exactStatus = "error";
-      if (el.exactStatus) el.exactStatus.textContent = "Could not load nearby spots. Check your connection and try again.";
-      if (el.placesStatus) el.placesStatus.textContent = "Places could not load.";
+      if (el.exactStatus) el.exactStatus.textContent = t("spotsError");
+      if (el.placesStatus) el.placesStatus.textContent = t("placesLoadError");
     }
   }
 
   function renderExactSpots(spots) {
     if (!el.exactGrid) return;
     if (!spots || !spots.length) {
-      if (el.exactStatus) el.exactStatus.textContent = "No nearby spots found.";
+      if (el.exactStatus) el.exactStatus.textContent = t("noSpots");
       return;
     }
-    if (el.exactStatus) el.exactStatus.textContent = spots.length + " nearby spots, each with its own weather and air quality.";
+    if (el.exactStatus) el.exactStatus.textContent = t("spotsCount", { n: spots.length });
     el.exactGrid.innerHTML = spots.map(function (spot) {
       const aqi = spot.aqi != null ? aqiInfo(spot.aqi) : null;
       return '<article class="exact-spot">' +
@@ -998,9 +994,9 @@
         '<div class="exact-spot__temp">' + escapeHTML(tempText(spot.tempC)) + '</div>' +
         '<p class="exact-spot__cond">' + weatherIcon(spot.code, spot.isDay, 20) + escapeHTML(spot.info.label) + '</p>' +
         '<div class="exact-spot__meta">' +
-        '<span>Feels ' + escapeHTML(tempText(spot.feelsC)) + '</span>' +
-        '<span>Humidity ' + (isNum(spot.humidity) ? Math.round(spot.humidity) + "%" : "—") + '</span>' +
-        '<span>Wind ' + escapeHTML(windSpeedText(spot.wind)) + '</span>' +
+        '<span>' + escapeHTML(t("feelsInline", { v: tempText(spot.feelsC) })) + '</span>' +
+        '<span>' + escapeHTML(t("humidityInline", { v: isNum(spot.humidity) ? Math.round(spot.humidity) + "%" : "—" })) + '</span>' +
+        '<span>' + escapeHTML(t("windInline", { v: windSpeedText(spot.wind) })) + '</span>' +
         (spot.aqi != null ? '<span class="exact-spot__aqi" style="color:' + aqi.color + '">AQI ' + spot.aqi + ' · ' + escapeHTML(aqi.label) + '</span>' : '') +
         '</div></article>';
     }).join("");
@@ -1082,7 +1078,7 @@
   async function fetchPlaces(center, spots) {
     if (!el.placesList) return;
     state.placesStatus = "loading";
-    if (el.placesStatus) el.placesStatus.textContent = "Loading places…";
+    if (el.placesStatus) el.placesStatus.textContent = t("loadingPlaces");
     const query = '[out:json][timeout:15];(' +
       'node["amenity"~"cafe|restaurant|fast_food|library|museum|community_centre"](around:1600,' + center.latitude + ',' + center.longitude + ');' +
       'node["leisure"~"park|garden|playground"](around:1600,' + center.latitude + ',' + center.longitude + ');' +
@@ -1107,21 +1103,21 @@
       const night = hour >= 20 || hour < 6;
 
       const typeOf = function (tags) {
-        if (tags.leisure === "park" || tags.leisure === "garden") return "Park";
-        if (tags.leisure === "playground") return "Playground";
-        if (tags.tourism === "museum" || tags.amenity === "museum") return "Museum";
-        if (tags.tourism === "gallery") return "Gallery";
-        if (tags.tourism === "viewpoint") return "Viewpoint";
-        if (tags.tourism === "attraction") return "Attraction";
-        if (tags.amenity === "library") return "Library";
-        if (tags.amenity === "cafe") return "Cafe";
-        if (tags.amenity === "restaurant") return "Restaurant";
-        if (tags.amenity === "fast_food") return "Fast food";
-        if (tags.amenity === "community_centre") return "Community centre";
-        return "Place";
+        if (tags.leisure === "park" || tags.leisure === "garden") return "typePark";
+        if (tags.leisure === "playground") return "typePlayground";
+        if (tags.tourism === "museum" || tags.amenity === "museum") return "typeMuseum";
+        if (tags.tourism === "gallery") return "typeGallery";
+        if (tags.tourism === "viewpoint") return "typeViewpoint";
+        if (tags.tourism === "attraction") return "typeAttraction";
+        if (tags.amenity === "library") return "typeLibrary";
+        if (tags.amenity === "cafe") return "typeCafe";
+        if (tags.amenity === "restaurant") return "typeRestaurant";
+        if (tags.amenity === "fast_food") return "typeFastFood";
+        if (tags.amenity === "community_centre") return "typeCommunityCentre";
+        return "typePlace";
       };
       const isOutdoor = function (type) {
-        return type === "Park" || type === "Playground" || type === "Viewpoint" || type === "Garden";
+        return type === "typePark" || type === "typePlayground" || type === "typeViewpoint";
       };
 
       const places = elements.map(function (elmt) {
@@ -1136,7 +1132,7 @@
         if (outdoorOk && outdoor) score += 4;
         if (!outdoorOk && !outdoor) score += 4;
         if (outdoorOk && !outdoor) score += 1;
-        if (night && (type === "Restaurant" || type === "Cafe" || type === "Bar")) score += 2;
+        if (night && (type === "typeRestaurant" || type === "typeCafe")) score += 2;
         if (open === true) score += 3;
         if (open === false) score -= 2;
         return { name: name, type: type, outdoor: outdoor, dist: dist, open: open, hours: tags.opening_hours || "", score: score };
@@ -1158,10 +1154,11 @@
 
       state.places = unique.slice(0, 8);
       state.placesStatus = "ready";
-      renderPlaces(state.places, { outdoorOk: outdoorOk, rainy: rainy, night: night, aqi: aqi });
+      state.placesCtx = { outdoorOk: outdoorOk, rainy: rainy, night: night, aqi: aqi };
+      renderPlaces(state.places, state.placesCtx);
     } catch (error) {
       state.placesStatus = "error";
-      if (el.placesStatus) el.placesStatus.textContent = "Could not load places. Try again later.";
+      if (el.placesStatus) el.placesStatus.textContent = t("placesTryLater");
       if (el.placesSummary) el.placesSummary.textContent = "";
     }
   }
@@ -1169,18 +1166,19 @@
   function renderPlaces(places, ctx) {
     if (!el.placesList) return;
     if (!places || !places.length) {
-      if (el.placesStatus) el.placesStatus.textContent = "No nearby places found.";
+      if (el.placesStatus) el.placesStatus.textContent = t("noPlaces");
       if (el.placesSummary) el.placesSummary.textContent = "";
       return;
     }
-    if (el.placesStatus) el.placesStatus.textContent = places.length + " nearby places, sorted for right now.";
-    const outdoorText = ctx.outdoorOk ? "Outdoor spots look good right now." : "Indoor spots are the safer pick right now.";
-    const aqiText = ctx.aqi != null ? " Air quality is " + (ctx.aqi <= 50 ? "good" : ctx.aqi <= 100 ? "moderate" : "poor") + "." : "";
-    if (el.placesSummary) el.placesSummary.textContent = outdoorText + aqiText + (ctx.night ? " It is night, so food and drink spots rank higher." : "");
+    if (el.placesStatus) el.placesStatus.textContent = t("placesCount", { n: places.length });
+    const outdoorText = ctx.outdoorOk ? t("placesOutdoorGood") : t("placesIndoorBetter");
+    const word = ctx.aqi <= 50 ? t("aqiGoodWord") : ctx.aqi <= 100 ? t("aqiModerateWord") : t("aqiPoorWord");
+    const aqiText = ctx.aqi != null ? t("placesAqi", { word: word }) : "";
+    if (el.placesSummary) el.placesSummary.textContent = outdoorText + aqiText + (ctx.night ? t("placesNight") : "");
 
     el.placesList.innerHTML = places.map(function (p) {
       const openKnown = p.open === true || p.open === false;
-      const openText = p.open === true ? "Open now" : (p.open === false ? "Closed now" : "");
+      const openText = p.open === true ? t("openNow") : (p.open === false ? t("closedNow") : "");
       const openClass = p.open === true ? "is-open" : "is-closed";
       const hours = p.hours ? escapeHTML(p.hours) : "";
       const side = (openKnown || hours)
@@ -1190,7 +1188,7 @@
           '</div>'
         : '';
       return '<li class="place-item">' +
-        '<div class="place-item__main"><strong>' + escapeHTML(p.name) + '</strong><span>' + escapeHTML(p.type) + ' · ' + p.dist.toFixed(1) + ' km</span></div>' +
+        '<div class="place-item__main"><strong>' + escapeHTML(p.name) + '</strong><span>' + escapeHTML(t(p.type)) + ' · ' + p.dist.toFixed(1) + ' km</span></div>' +
         side + '</li>';
     }).join("");
   }
@@ -1201,19 +1199,19 @@
     const cur = weather.current;
     const feels = isNum(cur.apparent_temperature) ? cur.apparent_temperature : cur.temperature_2m;
     if (!isNum(feels)) { setText(el.clothing, ""); return; }
-    let text = "Dress for the weather: ";
-    if (feels <= 0) text += "heavy coat, hat and gloves.";
-    else if (feels <= 8) text += "warm coat and a jumper.";
-    else if (feels <= 16) text += "a light jacket or cardigan.";
-    else if (feels <= 24) text += "a t-shirt; carry a light layer.";
-    else text += "light, breathable clothing and water.";
+    let text = t("clothingPrefix");
+    if (feels <= 0) text += t("clothingFreezing");
+    else if (feels <= 8) text += t("clothingCold");
+    else if (feels <= 16) text += t("clothingMild");
+    else if (feels <= 24) text += t("clothingWarm");
+    else text += t("clothingHot");
     const index = hourlyIndex(weather);
     const rainProb = weather.hourly && weather.hourly.precipitation_probability ? weather.hourly.precipitation_probability[index] : 0;
-    if (isNum(rainProb) && rainProb >= 50) text += " Take an umbrella.";
-    if (isNum(cur.wind_speed_10m) && cur.wind_speed_10m >= 25) text += " Windy: add a windproof layer.";
+    if (isNum(rainProb) && rainProb >= 50) text += t("clothingUmbrella");
+    if (isNum(cur.wind_speed_10m) && cur.wind_speed_10m >= 25) text += t("clothingWindy");
     const uvNow = weather.hourly && weather.hourly.uv_index ? weather.hourly.uv_index[index] : (weather.daily && weather.daily.uv_index_max ? weather.daily.uv_index_max[0] : null);
-    if (isNum(uvNow) && uvNow >= 6) text += " Use sun protection.";
-    if (state.air && isNum(state.air.us_aqi) && state.air.us_aqi > 100) text += " Consider a mask if you are sensitive to air pollution.";
+    if (isNum(uvNow) && uvNow >= 6) text += t("clothingUV");
+    if (state.air && isNum(state.air.us_aqi) && state.air.us_aqi > 100) text += t("clothingMask");
     setText(el.clothing, text);
   }
 
@@ -1254,17 +1252,17 @@
     }
     if (!best) { setText(el.bestTime, ""); return; }
     const time = best.time ? best.time.slice(11, 16) : "";
-    setText(el.bestTime, "Best time to be outside: around " + time + " (" + tempText(best.t) + ", " + (isNum(best.r) ? Math.round(best.r) : 0) + "% rain).");
+    setText(el.bestTime, t("bestTime", { time: time, temp: tempText(best.t), rain: isNum(best.r) ? Math.round(best.r) : 0 }));
   }
 
   function moonPhase(date) {
     const ref = Date.UTC(2000, 0, 6, 18, 14, 0);
     const days = (date.getTime() - ref) / 86400000;
     const phase = ((days % 29.53058867) + 29.53058867) % 29.53058867;
-    const names = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
+    const keys = ["moonNew", "moonWaxingCrescent", "moonFirstQuarter", "moonWaxingGibbous", "moonFull", "moonWaningGibbous", "moonLastQuarter", "moonWaningCrescent"];
     const idx = Math.round(phase / 3.69132358) % 8;
     const illum = 50 - 50 * Math.cos((phase / 29.53058867) * 2 * Math.PI);
-    return { name: names[idx], illumination: Math.round(illum) };
+    return { name: t(keys[idx]), illumination: Math.round(illum) };
   }
 
   function renderMoonPhase(weather) {
@@ -1278,14 +1276,14 @@
       }
     }
     const phase = moonPhase(now);
-    setText(el.moonPhase, "Moon: " + phase.name + " · " + phase.illumination + "% illuminated");
+    setText(el.moonPhase, t("moonLine", { phase: phase.name, v: phase.illumination }));
   }
 
   function renderAstronomy() {
     if (!el.astroEvents) return;
     const data = state.astronomy;
     if (state.astronomyStatus === "loading") {
-      el.astroEvents.innerHTML = '<p class="astro__item"><span class="astro__label">Astronomy</span><span class="astro__value">Loading…</span></p>';
+      el.astroEvents.innerHTML = '<p class="astro__item"><span class="astro__label">' + escapeHTML(t("astronomy")) + '</span><span class="astro__value">' + escapeHTML(t("loading")) + '</span></p>';
       return;
     }
     if (!data) {
@@ -1293,10 +1291,10 @@
       return;
     }
     const items = [];
-    if (data.nextFullMoon) items.push({ label: "Next full moon", value: data.nextFullMoon });
-    if (data.nextNewMoon) items.push({ label: "Next new moon", value: data.nextNewMoon });
-    if (data.nextEclipse) items.push({ label: "Next solar eclipse", value: data.nextEclipse.event + " · " + data.nextEclipse.date });
-    if (data.nextSeason) items.push({ label: "Next " + data.nextSeason.phenom.toLowerCase(), value: data.nextSeason.date });
+    if (data.nextFullMoon) items.push({ label: t("nextFullMoon"), value: data.nextFullMoon });
+    if (data.nextNewMoon) items.push({ label: t("nextNewMoon"), value: data.nextNewMoon });
+    if (data.nextEclipse) items.push({ label: t("nextSolarEclipse"), value: (data.nextEclipse.eventKey ? t(data.nextEclipse.eventKey) : data.nextEclipse.event) + " · " + data.nextEclipse.date });
+    if (data.nextSeason) items.push({ label: t("nextSeason", { event: data.nextSeason.phenomKey ? t(data.nextSeason.phenomKey) : String(data.nextSeason.phenom).toLowerCase() }), value: data.nextSeason.date });
     if (!items.length) { el.astroEvents.innerHTML = ""; return; }
     el.astroEvents.innerHTML = items.map(function (it) {
       return '<div class="astro__item"><span class="astro__label">' + escapeHTML(it.label) + '</span><span class="astro__value">' + escapeHTML(it.value) + '</span></div>';
@@ -1309,7 +1307,7 @@
     const cur = weather && weather.current ? weather.current.temperature_2m : null;
     if (!isNum(cur) || !isNum(state.history)) { el.historyLine.hidden = true; return; }
     const diff = cur - state.history;
-    el.historyLine.textContent = (diff >= 0 ? "+" : "") + diff.toFixed(1) + "\u00B0 vs this day last year (" + Math.round(state.history) + "\u00B0)";
+    el.historyLine.textContent = t("historyLine", { diff: (diff >= 0 ? "+" : "") + diff.toFixed(1), last: Math.round(state.history) });
     el.historyLine.hidden = false;
   }
 
@@ -1320,30 +1318,30 @@
     const daily = weather && weather.daily;
     if (cur) {
       const feels = isNum(cur.apparent_temperature) ? cur.apparent_temperature : cur.temperature_2m;
-      if (isNum(feels) && feels <= -10) alerts.push("Extreme cold: stay indoors and cover skin.");
-      else if (isNum(feels) && feels <= 0) alerts.push("Freezing conditions: dress in warm layers.");
-      if (isNum(cur.wind_gusts_10m) && cur.wind_gusts_10m >= 60) alerts.push("Strong wind gusts: secure loose items.");
-      if (isNum(cur.weather_code) && cur.weather_code >= 95) alerts.push("Thunderstorm risk: seek shelter.");
-      if (isNum(cur.visibility) && cur.visibility < 1000) alerts.push("Low visibility: take care when driving.");
-      if (isNum(cur.weather_code) && (cur.weather_code === 45 || cur.weather_code === 48)) alerts.push("Fog: take care when driving or cycling.");
-      if (isSnowCode(cur.weather_code)) alerts.push("Snow: allow extra travel time and dress warm.");
+      if (isNum(feels) && feels <= -10) alerts.push(t("alertExtremeCold"));
+      else if (isNum(feels) && feels <= 0) alerts.push(t("alertFreezing"));
+      if (isNum(cur.wind_gusts_10m) && cur.wind_gusts_10m >= 60) alerts.push(t("alertWind"));
+      if (isNum(cur.weather_code) && cur.weather_code >= 95) alerts.push(t("alertThunder"));
+      if (isNum(cur.visibility) && cur.visibility < 1000) alerts.push(t("alertLowVis"));
+      if (isNum(cur.weather_code) && (cur.weather_code === 45 || cur.weather_code === 48)) alerts.push(t("alertFog"));
+      if (isSnowCode(cur.weather_code)) alerts.push(t("alertSnow"));
     }
     if (weather && weather.hourly && weather.hourly.precipitation_probability) {
       const idx = hourlyIndex(weather);
       const probs = weather.hourly.precipitation_probability.slice(idx, idx + 24);
       const filteredProbs = probs.filter(isNum);
       const maxProb = filteredProbs.length ? Math.max.apply(null, filteredProbs) : 0;
-      if (isNum(maxProb) && maxProb >= 80) alerts.push("Heavy rain likely in the next 24 hours: carry an umbrella.");
+      if (isNum(maxProb) && maxProb >= 80) alerts.push(t("alertHeavyRain"));
     }
     if (daily) {
       const max = daily.temperature_2m_max && daily.temperature_2m_max[0];
       const min = daily.temperature_2m_min && daily.temperature_2m_min[0];
       const uv = daily.uv_index_max && daily.uv_index_max[0];
-      if (isNum(max) && max >= 35) alerts.push("Heat warning: stay hydrated and avoid midday sun.");
-      if (isNum(min) && min <= -15) alerts.push("Severe cold warning overnight.");
-      if (isNum(uv) && uv >= 8) alerts.push("High UV: use sunscreen and shade.");
+      if (isNum(max) && max >= 35) alerts.push(t("alertHeat"));
+      if (isNum(min) && min <= -15) alerts.push(t("alertSevereCold"));
+      if (isNum(uv) && uv >= 8) alerts.push(t("alertHighUV"));
     }
-    if (air && isNum(air.us_aqi) && air.us_aqi > 150) alerts.push("Poor air quality: limit outdoor exertion.");
+    if (air && isNum(air.us_aqi) && air.us_aqi > 150) alerts.push(t("alertPoorAir"));
     if (!alerts.length) {
       el.alerts.hidden = true;
       el.alerts.innerHTML = "";
@@ -1376,5 +1374,5 @@
       const dot = info ? '<span class="aqi-forecast__dot" style="background:' + info.color + '"></span>' : '';
       items.push('<span class="aqi-forecast__item">' + dot + '<strong>' + escapeHTML(hourly.time[i].slice(11, 16)) + '</strong> ' + (aqiRounded != null ? aqiRounded : "—") + (info ? " " + escapeHTML(info.label) : "") + '</span>');
     }
-    el.aqiForecast.innerHTML = items.length ? '<p class="aqi-forecast__title">Air quality next hours</p>' + items.join("") : "";
+    el.aqiForecast.innerHTML = items.length ? '<p class="aqi-forecast__title">' + escapeHTML(t("aqiForecastTitle")) + '</p>' + items.join("") : "";
   }

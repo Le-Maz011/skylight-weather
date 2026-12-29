@@ -130,6 +130,7 @@ function runScript(code) {
   document.body.appendChild(script);
 }
 
+runScript(await read("i18n.js"));
 runScript(await read("core.js"));
 runScript(await read("app.js"));
 
@@ -226,6 +227,29 @@ expect(document.documentElement.getAttribute("data-theme"), "light", "theme togg
 
 document.querySelector('#hourlyRangeToggle button[data-hours="48"]').click();
 expect(text("hourlyTitle"), "The next 48 hours", "hourly range switches to 48h");
+
+/* ---------------------------------------------------------------------------
+   Checks: language switch updates the page and right-to-left direction
+   ------------------------------------------------------------------------ */
+const langSelect = document.getElementById("langSelect");
+expect(langSelect.options.length, 10, "ten languages offered");
+const messages = window.eval("MESSAGES");
+const enKeys = Object.keys(messages.en);
+const complete = Object.keys(messages).every((code) => enKeys.every((key) => typeof messages[code][key] === "string" && messages[code][key].length > 0));
+expect(complete, true, "every language has every message");
+langSelect.value = "es";
+langSelect.dispatchEvent(new window.Event("change"));
+expect(document.documentElement.lang, "es", "page language set to Spanish");
+expect(document.documentElement.dir, "ltr", "Spanish reads left to right");
+expect(text("humidityValue"), "78%", "values stay after language switch");
+expect(text("tempUnit"), "F", "selected unit stays after language switch");
+expect(text("uvSub").includes("2"), true, "localized UV line keeps its number");
+
+document.querySelector('#unitToggle button[data-unit="c"]').click();
+langSelect.value = "ar";
+langSelect.dispatchEvent(new window.Event("change"));
+expect(document.documentElement.lang, "ar", "page language set to Arabic");
+expect(document.documentElement.dir, "rtl", "Arabic reads right to left");
 
 window.close();
 console.log("\n" + checks + " smoke checks passed.");

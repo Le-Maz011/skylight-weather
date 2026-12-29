@@ -4,7 +4,7 @@
   "private": true,
   "description": "Skylight — a live weather almanac in plain HTML, CSS and JavaScript.",
   "scripts": {
-    "check": "node --check core.js && node --check app.js && node --check sw.js",
+    "check": "node --check i18n.js && node --check core.js && node --check app.js && node --check sw.js",
     "smoke": "node tests/smoke.mjs",
     "test": "npm run check && npm run smoke"
   },

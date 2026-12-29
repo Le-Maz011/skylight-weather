@@ -1,9 +1,10 @@
-const CACHE = 'skylight-v3';
+const CACHE = 'skylight-v4';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css',
   '/weather.css',
+  '/i18n.js',
   '/core.js',
   '/app.js',
   '/manifest.json',
