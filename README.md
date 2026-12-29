@@ -1,5 +1,7 @@
 # Skylight
 
+[![Tests status](https://github.com/Le-Maz011/skylight-weather/actions/workflows/test.yml/badge.svg)](https://github.com/Le-Maz011/skylight-weather/actions/workflows/test.yml)
+
 **A live weather almanac — built with plain HTML, CSS and JavaScript.**
 
 Skylight turns live forecast data into one clear page, designed like a small printed almanac: warm paper panels, ink-dark type, a big round window into the sky, oversized serif temperatures and small monospace labels. The whole palette and the sky window change with the real weather. I built it when I was 15 as a project to show what I can make from scratch, without frameworks or a build step.
