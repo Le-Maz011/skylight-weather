@@ -155,17 +155,6 @@
     const zone = (state.weather && state.weather.timezone) || "UTC";
     const nowDate = new Date(Date.UTC(year, today.getUTCMonth(), today.getUTCDate()));
     const afterNow = function (entry) { return new Date(Date.UTC(entry.year, entry.month - 1, entry.day)) >= nowDate; };
-    const toLocal = function (entry) {
-      if (!entry) return null;
-      const iso = entry.year + "-" + String(entry.month).padStart(2, "0") + "-" + String(entry.day).padStart(2, "0") + "T" + (entry.time || "00:00") + ":00Z";
-      const d = new Date(iso);
-      if (!Number.isFinite(d.getTime())) return null;
-      try {
-        return new Intl.DateTimeFormat(currentLocale(), { timeZone: zone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
-      } catch (e) {
-        return d.toISOString().slice(0, 16).replace("T", " ");
-      }
-    };
     try {
       const [phasesRes, eclipsesThis, eclipsesNext, seasonsThis, seasonsNext] = await Promise.all([
         fetchJSON(USNO + "moon/phases/date?date=" + ymd + "&nump=10", 12000),
@@ -185,16 +174,18 @@
       const nextSeason = seasons.find(afterNow);
 
       state.astronomy = {
-        nextFullMoon: toLocal(nextFull),
-        nextNewMoon: toLocal(nextNew),
-        nextEclipse: nextEclipse ? {
-          date: nextEclipse.day + " " + monthName(nextEclipse.month) + " " + nextEclipse.year,
-          event: nextEclipse.event,
-          eventKey: eclipseKey(nextEclipse.event)
-        } : null,
-        nextSeason: nextSeason ? { date: toLocal(nextSeason), phenom: nextSeason.phenom, phenomKey: seasonKey(nextSeason.phenom) } : null
+        raw: {
+          zone: zone,
+          nextFullMoon: nextFull || null,
+          nextNewMoon: nextNew || null,
+          nextEclipse: nextEclipse || null,
+          nextSeason: nextSeason || null,
+          eventKey: nextEclipse ? eclipseKey(nextEclipse.event) : "",
+          phenomKey: nextSeason ? seasonKey(nextSeason.phenom) : ""
+        }
       };
       state.astronomyStatus = "ready";
+      refreshAstronomyText();
     } catch (error) {
       if (weatherId !== state.requestId) return;
       state.astronomy = null;
@@ -210,6 +201,33 @@
     } catch (error) {
       return ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][m - 1];
     }
+  }
+
+  function astronomyDate(entry, zone) {
+    if (!entry) return null;
+    const iso = entry.year + "-" + String(entry.month).padStart(2, "0") + "-" + String(entry.day).padStart(2, "0") + "T" + (entry.time || "00:00") + ":00Z";
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return null;
+    try {
+      return new Intl.DateTimeFormat(currentLocale(), { timeZone: zone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+    } catch (error) {
+      return d.toISOString().slice(0, 16).replace("T", " ");
+    }
+  }
+
+  /* Astronomy dates are stored raw, so a language switch reformats them. */
+  function refreshAstronomyText() {
+    const data = state.astronomy;
+    if (!data || !data.raw) return;
+    const raw = data.raw;
+    data.nextFullMoon = astronomyDate(raw.nextFullMoon, raw.zone);
+    data.nextNewMoon = astronomyDate(raw.nextNewMoon, raw.zone);
+    data.nextEclipse = raw.nextEclipse ? {
+      date: raw.nextEclipse.day + " " + monthName(raw.nextEclipse.month) + " " + raw.nextEclipse.year,
+      event: raw.nextEclipse.event,
+      eventKey: raw.eventKey
+    } : null;
+    data.nextSeason = raw.nextSeason ? { date: astronomyDate(raw.nextSeason, raw.zone), phenom: raw.nextSeason.phenom, phenomKey: raw.phenomKey } : null;
   }
 
   function eclipseKey(event) {
@@ -606,6 +624,7 @@
 
   function rerenderAll() {
     if (el.langSelect) el.langSelect.value = state.prefs.lang;
+    if (state.astronomyStatus === "ready") refreshAstronomyText();
     setText($("hourlyTitle"), t("nextHours", { n: state.hourlyHours }));
     updateClock();
     renderFavorites();

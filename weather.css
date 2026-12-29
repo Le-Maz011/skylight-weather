@@ -579,7 +579,8 @@
   color: var(--on-hero-3);
   line-height: 1.4;
 }
-.stat__value { margin-top: 4px; font-size: 19px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; color: var(--on-hero); white-space: nowrap; }
+.stat__value { margin-top: 4px; font-size: 19px; font-weight: 600; letter-spacing: -.015em; line-height: 1.2; color: var(--on-hero); white-space: nowrap; unicode-bidi: plaintext; }
+[dir="rtl"] .stat__value { text-align: right; }
 .stat__sub { margin-top: 3px; font-size: 12px; line-height: 1.35; color: var(--on-hero-3); overflow-wrap: break-word; }
 
 .hero :focus-visible { outline-color: var(--hero-accent); }
@@ -1065,8 +1066,11 @@ a.btn-secondary { display: inline-block; text-decoration: none; white-space: now
   .refresh { padding: 8px; margin-top: 2px; }
   .refresh span { display: none; }
 
-  .hero__weather { grid-template-columns: minmax(0, 1fr) minmax(120px, 150px);   gap: 10px; margin-top: 10px; }
-  .hero__art { max-width: 170px; }
+  .hero__weather { display: block; position: relative; margin-top: 10px; }
+  .hero__temp-wrap { padding: 4px 0 0; }
+  .hero__art { position: absolute; top: 6px; inset-inline-end: 0; width: 132px; max-width: 132px; }
+  .hero__condition, .hero__temp, .hero__feels, .history-line, .hero__range { max-width: calc(100% - 146px); }
+  .hero__summary { margin-top: 18px; padding-left: 0; padding-inline-start: 15px; border-left: 0; border-inline-start: 2px solid var(--hero-accent); max-width: none; }
   .sky-tag { display: none; }
   .hero__temp-wrap { padding-top: 4px; }
   .hero__temp { font-size: clamp(5.2rem, 21vw, 7.5rem); }
@@ -1131,8 +1135,9 @@ a.btn-secondary { display: inline-block; text-decoration: none; white-space: now
   .card { padding: 22px 20px; }
   .place__pin { display: none; }
   .place h1 { font-size: 1.85rem; }
-  .hero__weather { grid-template-columns: minmax(0, 1fr) minmax(104px, 126px); gap: 6px; }
-  .hero__art { max-width: 132px; }
+  .hero__art { top: 2px; width: 112px; max-width: 112px; }
+  .hero__condition, .hero__temp, .hero__feels, .history-line, .hero__range { max-width: calc(100% - 122px); }
+  .hero__summary { padding-inline-start: 14px; }
   .sky-art { width: 84%; }
   .hero__temp { font-size: clamp(4.7rem, 22vw, 6.2rem); }
   .hero__summary { font-size: 1.07rem; }

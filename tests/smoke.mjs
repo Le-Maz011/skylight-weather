@@ -273,6 +273,8 @@ expect(text("tempUnit"), "C", "Celsius label stays after switching to Polish");
 /* Unknown astronomy values fall back to clear, translated names */
 langSelect.value = "de";
 langSelect.dispatchEvent(new window.Event("change"));
+const deNewMoon = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date("2027-01-22T12:30:00Z"));
+expect(text("astroEvents").includes(deNewMoon), true, "astronomy dates follow the language");
 expect(window.eval("seasonKey('Perihelion')"), "seasonPerihelion", "perihelion maps to its message key");
 expect(window.eval("seasonKey('Aphelion')"), "seasonAphelion", "aphelion maps to its message key");
 expect(window.eval("seasonKey('Some New Event')"), "", "unknown season maps to an empty key");
