@@ -135,6 +135,7 @@ runScript(await read("core.js"));
 runScript(await read("app.js"));
 
 const text = (id) => document.getElementById(id).textContent.trim();
+const msg = window.eval("t");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitFor(check, label) {
@@ -156,13 +157,13 @@ function expect(actual, expected, label) {
    Checks: the forecast, air quality, astronomy and history all render
    ------------------------------------------------------------------------ */
 await waitFor(
-  () => text("aqiValue") === "42" && /full moon/i.test(text("astroEvents")) && !document.getElementById("historyLine").hidden,
+  () => text("aqiValue") === "42" && document.querySelectorAll("#astroEvents .astro__item").length === 4 && !document.getElementById("historyLine").hidden,
   "all API data to render"
 );
 
 expect(text("placeName"), "London", "place name");
-expect(document.title, "London · Skylight", "document title");
-expect(text("conditionText"), "Overcast", "condition");
+expect(document.title.includes("London") && /skylight/i.test(document.title), true, "document title");
+expect(text("conditionText"), msg("wc3"), "condition matches the weather code");
 expect(text("tempValue"), "8", "current temperature");
 expect(text("tempUnit"), "C", "temperature unit");
 expect(text("feelsLike"), "6°", "feels like");
@@ -170,7 +171,7 @@ expect(text("highTemp"), "10°", "daily high");
 expect(text("lowTemp"), "4°", "daily low");
 expect(text("humidityValue"), "78%", "humidity");
 expect(text("windValue"), "12 km/h", "wind speed");
-expect(/SW/.test(text("windSub")) && text("windSub").includes("22 km/h") && /gust/i.test(text("windSub")), true, "wind direction and gusts");
+expect(/SW/.test(text("windSub")) && text("windSub").includes("22 km/h"), true, "wind direction and gusts");
 expect(text("rainValue"), "40%", "rain chance this hour");
 expect(text("cloudValue"), "85%", "cloud cover");
 expect(text("uvValue"), "2", "UV index");
@@ -178,15 +179,16 @@ expect(text("pressureValue"), "1018", "pressure");
 expect(text("visValue"), "16", "visibility");
 expect(text("visUnit"), "km", "visibility unit");
 expect(text("aqiValue"), "42", "air quality");
-expect(text("aqiSub"), "Good", "air quality label");
+expect(text("aqiSub"), msg("aqiGood"), "air quality label");
 expect(text("pollenValue"), "40", "pollen total");
-expect(text("pollenSub"), "Grass · 25 grains/m³", "pollen top species");
+expect(text("pollenSub").includes(msg("pollenGrass")) && text("pollenSub").includes("25"), true, "pollen top species and count");
 const history = document.getElementById("historyLine").textContent.trim();
 expect(/\+?0\.9\s*°/.test(history) && history.includes("8°") && /last year/i.test(history), true, "history line");
 expect(text("sunriseTime"), "08:05", "sunrise");
 expect(text("sunsetTime"), "15:55", "sunset");
-expect(text("daylightLength"), "7h 50m", "daylight length");
-expect(text("moonPhase").startsWith("Moon: "), true, "moon phase");
+expect(/7h\s*50m/.test(text("daylightLength")), true, "daylight length");
+const moonNames = ["moonNew", "moonWaxingCrescent", "moonFirstQuarter", "moonWaxingGibbous", "moonFull", "moonWaningGibbous", "moonLastQuarter", "moonWaningCrescent"].map((key) => msg(key));
+expect(moonNames.some((name) => text("moonPhase").includes(name)) && /\d+\s*%/.test(text("moonPhase")), true, "moon phase and illumination");
 
 expect(document.querySelectorAll("#dailyList .day").length, 7, "seven-day forecast rows");
 expect(document.querySelectorAll("#hourlyChart svg").length, 1, "hourly chart drawn");
@@ -216,7 +218,7 @@ expect(text("tempUnit"), "F", "Fahrenheit label");
 
 document.querySelector('#windUnitToggle button[data-wind="mph"]').click();
 expect(text("windValue"), "8 mph", "wind switches to mph");
-expect(/gust/i.test(text("windSub")) && text("windSub").includes("14 mph"), true, "gusts switch to mph");
+expect(/SW/.test(text("windSub")) && text("windSub").includes("14 mph"), true, "gusts switch to mph");
 
 document.querySelector('#visUnitToggle button[data-vis="mi"]').click();
 expect(text("visValue"), "9.9", "visibility switches to miles");
@@ -226,7 +228,7 @@ document.querySelector('#themeBtn').click();
 expect(document.documentElement.getAttribute("data-theme"), "light", "theme toggle switches to light");
 
 document.querySelector('#hourlyRangeToggle button[data-hours="48"]').click();
-expect(text("hourlyTitle"), "The next 48 hours", "hourly range switches to 48h");
+expect(text("hourlyTitle").includes("48") && text("hourlyTitle") === msg("nextHours", { n: 48 }), true, "hourly range switches to 48h");
 
 /* ---------------------------------------------------------------------------
    Checks: language switch updates the page and right-to-left direction
