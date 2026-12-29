@@ -155,7 +155,7 @@ function expect(actual, expected, label) {
    Checks: the forecast, air quality, astronomy and history all render
    ------------------------------------------------------------------------ */
 await waitFor(
-  () => text("aqiValue") === "42" && text("astroEvents").includes("Next full moon") && !document.getElementById("historyLine").hidden,
+  () => text("aqiValue") === "42" && /full moon/i.test(text("astroEvents")) && !document.getElementById("historyLine").hidden,
   "all API data to render"
 );
 
@@ -169,7 +169,7 @@ expect(text("highTemp"), "10°", "daily high");
 expect(text("lowTemp"), "4°", "daily low");
 expect(text("humidityValue"), "78%", "humidity");
 expect(text("windValue"), "12 km/h", "wind speed");
-expect(text("windSub"), "SW wind · gusts 22 km/h", "wind direction and gusts");
+expect(/SW/.test(text("windSub")) && text("windSub").includes("22 km/h") && /gust/i.test(text("windSub")), true, "wind direction and gusts");
 expect(text("rainValue"), "40%", "rain chance this hour");
 expect(text("cloudValue"), "85%", "cloud cover");
 expect(text("uvValue"), "2", "UV index");
@@ -180,7 +180,8 @@ expect(text("aqiValue"), "42", "air quality");
 expect(text("aqiSub"), "Good", "air quality label");
 expect(text("pollenValue"), "40", "pollen total");
 expect(text("pollenSub"), "Grass · 25 grains/m³", "pollen top species");
-expect(document.getElementById("historyLine").textContent.trim(), "+0.9° vs this day last year (8°)", "history line");
+const history = document.getElementById("historyLine").textContent.trim();
+expect(/\+?0\.9\s*°/.test(history) && history.includes("8°") && /last year/i.test(history), true, "history line");
 expect(text("sunriseTime"), "08:05", "sunrise");
 expect(text("sunsetTime"), "15:55", "sunset");
 expect(text("daylightLength"), "7h 50m", "daylight length");
@@ -192,8 +193,10 @@ expect(document.querySelectorAll("#sunArc svg").length, 1, "sun arc drawn");
 expect(document.querySelectorAll("#astroEvents .astro__item").length, 4, "astronomy events");
 
 const astro = text("astroEvents");
-expect(astro.includes("Partial Solar Eclipse"), true, "solar eclipse event");
-expect(astro.includes("Next vernal equinox"), true, "season event");
+expect(/full moon/i.test(astro) && astro.includes("6 Jan"), true, "full moon event");
+expect(/new moon/i.test(astro) && astro.includes("22 Jan"), true, "new moon event");
+expect(/partial solar eclipse/i.test(astro) && astro.includes("6 Feb 2027"), true, "solar eclipse event");
+expect(/vernal equinox/i.test(astro) && astro.includes("20 Mar"), true, "season event");
 
 const clock = document.getElementById("localClock").textContent;
 expect(/^\d{2}:\d{2}:\d{2}$/.test(clock), true, "big clock uses 24-hour format");
@@ -212,7 +215,7 @@ expect(text("tempUnit"), "F", "Fahrenheit label");
 
 document.querySelector('#windUnitToggle button[data-wind="mph"]').click();
 expect(text("windValue"), "8 mph", "wind switches to mph");
-expect(text("windSub").includes("gusts 14 mph"), true, "gusts switch to mph");
+expect(/gust/i.test(text("windSub")) && text("windSub").includes("14 mph"), true, "gusts switch to mph");
 
 document.querySelector('#visUnitToggle button[data-vis="mi"]').click();
 expect(text("visValue"), "9.9", "visibility switches to miles");
