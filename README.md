@@ -78,7 +78,7 @@ Or use the [live app](https://le-maz011.github.io/skylight-weather/). The first 
 
 ## Tests
 
-The tests use Node.js (20 or newer) and jsdom. They do not need an internet connection.
+The tests use Node.js 24 and jsdom. They do not need an internet connection. A GitHub Actions workflow runs them on every push and pull request.
 
 ```bash
 npm install
@@ -113,6 +113,7 @@ npm test
 ├── sw.js               service worker for offline caching
 ├── package.json        test scripts (dev only)
 ├── tests/smoke.mjs     jsdom smoke test with fixed API data
+├── .github/workflows/test.yml  runs the tests on push and pull requests
 └── README.md
 ```
 
