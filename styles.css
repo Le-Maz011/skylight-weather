@@ -6,10 +6,40 @@
    ========================================================================== */
 
 /* 1. Tokens & reset ------------------------------------------------------- */
+/* Modam — Arabic and Persian type, copied from the LEGACY project. */
+@font-face {
+  font-family: "Modam";
+  src: url("fonts/Modam-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Modam";
+  src: url("fonts/Modam-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Modam";
+  src: url("fonts/Modam-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Modam";
+  src: url("fonts/Modam-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  --font-sans: "DM Sans", "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  --font-mono: "DM Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-sans: "DM Sans", "Noto Sans", "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Sans Bengali", "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Sans Bengali", serif;
+  --font-mono: "DM Mono", "Noto Sans Arabic", "Noto Sans", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 
   --ink-rgb: 244, 235, 218;
   --ink: rgb(var(--ink-rgb));
@@ -556,4 +586,43 @@ body::before {
     --ink-2: var(--ink);
     --ink-3: var(--ink);
   }
+}
+
+/* 6. Script fonts and sizes ------------------------------------------------ */
+/* Modam for Persian and Arabic; Noto Sans Arabic for Urdu (Modam has no Urdu letters). */
+html:lang(fa), html:lang(ar) {
+  --font-sans: "Modam", "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  --font-display: "Modam", "Noto Sans Arabic", Georgia, serif;
+}
+html:lang(ur) {
+  --font-sans: "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif;
+  --font-display: "Noto Sans Arabic", Georgia, serif;
+}
+/* CJK languages get their own Noto family for the UI and for serif titles. */
+html:lang(ja) {
+  --font-sans: "DM Sans", "Noto Sans JP", "Noto Sans", "Segoe UI", sans-serif;
+  --font-display: "Instrument Serif", "Noto Serif JP", Georgia, serif;
+  --font-mono: "DM Mono", "Noto Sans JP", ui-monospace, monospace;
+}
+html:lang(zh) {
+  --font-sans: "DM Sans", "Noto Sans SC", "Noto Sans", "Segoe UI", sans-serif;
+  --font-display: "Instrument Serif", "Noto Serif SC", Georgia, serif;
+  --font-mono: "DM Mono", "Noto Sans SC", ui-monospace, monospace;
+}
+html:lang(ko) {
+  --font-sans: "DM Sans", "Noto Sans KR", "Noto Sans", "Segoe UI", sans-serif;
+  --font-display: "Instrument Serif", "Noto Serif KR", Georgia, serif;
+  --font-mono: "DM Mono", "Noto Sans KR", ui-monospace, monospace;
+}
+
+/* More room for scripts with tall marks, and tighter tracking on small caps labels. */
+:is(html:lang(ar), html:lang(fa), html:lang(ur)) body { line-height: 1.75; }
+:is(html:lang(hi), html:lang(bn), html:lang(zh), html:lang(ja), html:lang(ko)) body { line-height: 1.7; }
+:is(html:lang(ar), html:lang(fa), html:lang(ur)) .hero__summary { font-size: 1.22rem; line-height: 1.65; }
+:is(html:lang(ar), html:lang(fa), html:lang(ur)) :is(.hero__clothing, .best-time, .moon, .astro__item, .day, .metric__sub, .stat__sub, .place-item__main span, .air-guide__list li) { line-height: 1.8; }
+:is(html:lang(ar), html:lang(fa), html:lang(ur)) .astro__value { line-height: 1.6; }
+:is(html:lang(ja), html:lang(zh), html:lang(ko)) .place h1 { line-height: 1.15; }
+:is(html:lang(ja), html:lang(zh), html:lang(ko)) .card__title { line-height: 1.2; }
+:is(html:lang(ar), html:lang(fa), html:lang(ur), html:lang(hi), html:lang(bn), html:lang(ja), html:lang(zh), html:lang(ko)) :is(.eyebrow, .stat__label, .metric__top, .legend__item, .sun__label, .aqi-forecast__title, .air-guide__title, .place__meta, .range-pill, .hero__condition, .sky-tag, .suggestions__label, .favorites__label, .refresh) {
+  letter-spacing: .03em;
 }

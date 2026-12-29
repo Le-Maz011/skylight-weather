@@ -1,4 +1,4 @@
-const CACHE = 'skylight-v4';
+const CACHE = 'skylight-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -8,7 +8,11 @@ const APP_SHELL = [
   '/core.js',
   '/app.js',
   '/manifest.json',
-  '/icon.svg'
+  '/icon.svg',
+  '/fonts/Modam-Regular.ttf',
+  '/fonts/Modam-Medium.ttf',
+  '/fonts/Modam-SemiBold.ttf',
+  '/fonts/Modam-Bold.ttf'
 ];
 
 self.addEventListener('install', (event) => {

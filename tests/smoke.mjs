@@ -234,7 +234,7 @@ expect(text("hourlyTitle").includes("48") && text("hourlyTitle") === msg("nextHo
    Checks: language switch updates the page and right-to-left direction
    ------------------------------------------------------------------------ */
 const langSelect = document.getElementById("langSelect");
-expect(langSelect.options.length, 10, "ten languages offered");
+expect(langSelect.options.length, 17, "seventeen languages offered");
 const messages = window.eval("MESSAGES");
 const enKeys = Object.keys(messages.en);
 const complete = Object.keys(messages).every((code) => enKeys.every((key) => typeof messages[code][key] === "string" && messages[code][key].length > 0));
@@ -252,6 +252,21 @@ langSelect.value = "ar";
 langSelect.dispatchEvent(new window.Event("change"));
 expect(document.documentElement.lang, "ar", "page language set to Arabic");
 expect(document.documentElement.dir, "rtl", "Arabic reads right to left");
+
+langSelect.value = "fa";
+langSelect.dispatchEvent(new window.Event("change"));
+expect(document.documentElement.dir, "rtl", "Farsi reads right to left");
+expect(text("placeName"), "London", "place name stays after switching to Farsi");
+
+langSelect.value = "ja";
+langSelect.dispatchEvent(new window.Event("change"));
+expect(document.documentElement.lang, "ja", "page language set to Japanese");
+expect(document.documentElement.dir, "ltr", "Japanese reads left to right");
+expect(text("humidityValue"), "78%", "values stay after switching to Japanese");
+
+langSelect.value = "pl";
+langSelect.dispatchEvent(new window.Event("change"));
+expect(text("tempUnit"), "C", "Celsius label stays after switching to Polish");
 
 window.close();
 console.log("\n" + checks + " smoke checks passed.");

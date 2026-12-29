@@ -32,7 +32,8 @@ Skylight turns live forecast data into one clear page, designed like a small pri
 - **Favourites** — save cities with one click and switch between them; stored in your browser only.
 - **Shareable links** — every city has a URL you can copy and share; opening it loads that city.
 - **Print styles** — the page prints cleanly as a weather almanac on paper.
-- **Ten languages** — English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский and اردو. Use the language menu in the header. The choice is saved in your browser, and Arabic and Urdu switch the page to right-to-left.
+- **Seventeen languages** — English, 中文, हिन्दी, Español, Français, العربية, বাংলা, Português, Русский, اردو, Deutsch, Dansk, Nederlands, فارسی, 日本語, 한국어 and Polski. Use the language menu in the header. The choice is saved in your browser, and Arabic, Urdu and Farsi switch the page to right-to-left.
+- **Fonts for every script** — DM Sans and Instrument Serif for Latin text, Modam for Persian and Arabic, and Noto Sans / Noto Serif families for Chinese, Japanese, Korean, Hindi, Bengali, Urdu and Cyrillic. Line height, letter spacing and title sizes adjust per script so text stays easy to read.
 - **Useful small things**: °C / °F toggle, the app remembers your last city and unit, a refresh button, auto-refresh every 10 minutes, loading states, error handling and a mobile layout.
 - **Accessible**: semantic headings, labels on every control, visible focus rings, a keyboard-friendly search, live regions for updates, and support for reduced-motion settings.
 - **Readable type** — 17px body text with 1.55 line height and careful contrast, so long reading stays comfortable.
@@ -59,7 +60,7 @@ The background theme and the porthole scene change automatically from the WMO we
   - [Open-Meteo](https://open-meteo.com/) — forecast, geocoding and air-quality APIs, including multi-coordinate requests and US/European AQI with PM10, PM2.5, ozone, NO₂, SO₂ and CO. Free, no API key needed.
   - [BigDataCloud](https://www.bigdatacloud.com/) — reverse geocoding for the "use my location" button and district names for on-point spots.
   - [OpenStreetMap](https://www.openstreetmap.org/) — Overpass API for nearby places and their opening hours. Free, no API key needed.
-- **Fonts** — [Instrument Serif](https://fonts.google.com/specimen/Instrument+Serif), [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [DM Mono](https://fonts.google.com/specimen/DM+Mono) from Google Fonts, with system fallbacks.
+- **Fonts** — [Instrument Serif](https://fonts.google.com/specimen/Instrument+Serif), [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [DM Mono](https://fonts.google.com/specimen/DM+Mono) from Google Fonts, plus Noto Sans and Noto Serif families from Google Fonts for non-Latin scripts. The [Modam](fonts/) font for Persian and Arabic lives in `fonts/` and is copied from the LEGACY project.
 
 No keys, no accounts, no build tools and no runtime dependencies.
 
@@ -107,6 +108,7 @@ npm test
 ├── styles.css          design tokens, weather themes, paper background, header and search
 ├── weather.css         porthole sky, panels, chart, forecast, details, responsive rules
 ├── i18n.js             languages, message tables and translation helpers
+├── fonts/              Modam font files (Persian and Arabic)
 ├── core.js             weather codes, units, icons, summaries, SVG chart & rendering
 ├── app.js              data loading, search, geolocation, events and startup
 ├── preview.webp        clear-day screenshot for this README
@@ -147,5 +149,5 @@ Built by [Le-Maz011](https://github.com/Le-Maz011).
 - **Separate unit toggles** — wind (km/h or mph) and visibility (km or mi) independent of temperature.
 - **Share as image** — build a 1200×630 weather card of the current city and share it through the device share sheet, or save it as a PNG.
 - **Accessibility** — keyboard-navigable chart, ARIA labels, high-contrast support.
-- **Ten languages** — full interface translation with right-to-left support for Arabic and Urdu, and a saved language choice.
+- **Seventeen languages** — added German, Danish, Dutch, Farsi, Japanese, Korean and Polish, with per-script fonts (Modam for Persian and Arabic, Noto families for other scripts) and size tweaks for each script.
 
