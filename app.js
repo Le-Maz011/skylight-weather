@@ -684,14 +684,36 @@
   /* ------------------------------------------------------------------------
      Share as image: renders a 1200x630 weather card, then shares or saves it
      ------------------------------------------------------------------------ */
-  const CARD_FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-  const CARD_SERIF = "Georgia, 'Times New Roman', serif";
+  const CARD_FONT_FALLBACK = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+  const CARD_SERIF_FALLBACK = "Georgia, 'Times New Roman', serif";
+
+  function cardFonts() {
+    let sans = "";
+    let serif = "";
+    try {
+      const style = getComputedStyle(document.documentElement);
+      sans = style.getPropertyValue("--font-sans").trim();
+      serif = style.getPropertyValue("--font-display").trim();
+    } catch (error) { /* Use the fallback stacks. */ }
+    return { sans: sans || CARD_FONT_FALLBACK, serif: serif || CARD_SERIF_FALLBACK };
+  }
 
   function fitText(ctx, text, maxWidth) {
     if (ctx.measureText(text).width <= maxWidth) return text;
     let out = text;
     while (out.length > 1 && ctx.measureText(out + "\u2026").width > maxWidth) out = out.slice(0, -1);
     return out + "\u2026";
+  }
+
+  /* Shrink the font size until the text fits, then cut only as a last resort. */
+  function fitLabel(ctx, text, maxWidth, maxSize, weight, family) {
+    let size = maxSize;
+    ctx.font = weight + " " + size + "px " + family;
+    while (size > 13 && ctx.measureText(text).width > maxWidth) {
+      size -= 1;
+      ctx.font = weight + " " + size + "px " + family;
+    }
+    return { text: fitText(ctx, text, maxWidth), font: weight + " " + size + "px " + family };
   }
 
   function loadSvgImage(svg) {
@@ -725,6 +747,13 @@
       ctx.fillText(value, x, y);
     };
 
+    if (document.fonts && document.fonts.ready) {
+      try { await document.fonts.ready; } catch (error) { /* Keep going with the fallback fonts. */ }
+    }
+    const F = cardFonts();
+    const CARD_FONT = F.sans;
+    const CARD_SERIF = F.serif;
+
     const grad = ctx.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, c.bg1);
     grad.addColorStop(1, c.bg2);
@@ -736,10 +765,12 @@
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, H);
 
-    text(t("cardBrand"), 72, 84, "600 22px " + CARD_FONT, c.accent);
+    text(fitText(ctx, t("cardBrand"), 660), 72, 84, "600 22px " + CARD_FONT, c.accent);
+    ctx.font = "700 62px " + CARD_SERIF;
     text(fitText(ctx, place.name || "Weather", 660), 72, 168, "700 62px " + CARD_SERIF, c.fg);
     const meta = [place.country, formatLocalClock(w).date].filter(Boolean).join("  \u00B7  ");
-    text(meta, 72, 208, "400 24px " + CARD_FONT, c.muted);
+    ctx.font = "400 24px " + CARD_FONT;
+    text(fitText(ctx, meta, 660), 72, 208, "400 24px " + CARD_FONT, c.muted);
 
     ctx.font = "700 190px " + CARD_SERIF;
     ctx.fillStyle = c.fg;
@@ -751,7 +782,8 @@
     text(fitText(ctx, info.label, 640), 72, 452, "600 34px " + CARD_FONT, c.accent);
     const hi = daily.temperature_2m_max ? tempText(daily.temperature_2m_max[0]) : "\u2014";
     const lo = daily.temperature_2m_min ? tempText(daily.temperature_2m_min[0]) : "\u2014";
-    text(t("cardLine", { feels: tempText(cur.apparent_temperature), high: hi, low: lo }), 72, 494, "400 24px " + CARD_FONT, c.cool);
+    ctx.font = "400 24px " + CARD_FONT;
+    text(fitText(ctx, t("cardLine", { feels: tempText(cur.apparent_temperature), high: hi, low: lo }), 660), 72, 494, "400 24px " + CARD_FONT, c.cool);
 
     try {
       const icon = await loadSvgImage(weatherIcon(cur.weather_code, cur.is_day !== 0, 260));
@@ -767,11 +799,14 @@
     stats.forEach(function (item, i) {
       const x = 760 + (i % 2) * 190;
       const y = 430 + Math.floor(i / 2) * 62;
-      text(item[0].toUpperCase(), x, y, "400 18px " + CARD_FONT, c.muted);
-      text(item[1], x, y + 30, "600 26px " + CARD_FONT, c.fg);
+      const label = fitLabel(ctx, item[0].toUpperCase(), 174, 18, "400", CARD_FONT);
+      text(label.text, x, y, label.font, c.muted);
+      const value = fitLabel(ctx, item[1], 174, 26, "600", CARD_FONT);
+      text(value.text, x, y + 30, value.font, c.fg);
     });
 
-    text(t("cardDataBy"), 72, 580, "400 18px " + CARD_FONT, c.muted);
+    ctx.font = "400 18px " + CARD_FONT;
+    text(fitText(ctx, t("cardDataBy"), 400), 72, 580, "400 18px " + CARD_FONT, c.muted);
     ctx.textAlign = "right";
     text("skylight-weather", W - 72, 580, "400 18px " + CARD_FONT, c.muted);
     ctx.textAlign = "left";
