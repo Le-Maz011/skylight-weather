@@ -111,6 +111,10 @@
     if (node) node.textContent = text;
   }
 
+  function nowrap(value) {
+    return '<span class="nowrap">' + value + '</span>';
+  }
+
   function escapeHTML(value) {
     return String(value == null ? "" : value)
       .replace(/&/g, "&amp;")
@@ -448,9 +452,9 @@
       v: tempText(tempC).replace("°", ""),
       unit: state.unit === "f" ? t("unitFahrenheit") : t("unitCelsius")
     }));
-    setText(el.feelsLike, tempText(current.apparent_temperature));
-    setText(el.highTemp, tempText(highC));
-    setText(el.lowTemp, tempText(lowC));
+    el.feelsLike.innerHTML = nowrap(escapeHTML(tempText(current.apparent_temperature)));
+    el.highTemp.innerHTML = nowrap(escapeHTML(tempText(highC)));
+    el.lowTemp.innerHTML = nowrap(escapeHTML(tempText(lowC)));
     setText(el.summary, buildSummary(weather));
     renderClothing(weather);
     renderBestTime(weather, state.air);
@@ -465,18 +469,25 @@
     const clouds = current.cloud_cover;
     const direction = windDirection(current.wind_direction_10m);
 
-    setText(el.humidityValue, isNum(humidity) ? Math.round(humidity) + "%" : "—");
+    el.humidityValue.innerHTML = nowrap(escapeHTML(isNum(humidity) ? Math.round(humidity) + "%" : "—"));
     setText(el.humiditySub, isNum(humidity)
       ? (humidity < 30 ? t("humidityDry") : humidity < 60 ? t("humidityComfortable") : humidity < 80 ? t("humidityHumid") : t("humidityVeryHumid"))
       : t("subHumidity"));
 
-    setText(el.windValue, windSpeedText(wind));
-    setText(el.windSub, (direction ? t("windDir", { dir: t(direction) }) : t("windPlain")) + (isNum(gusts) ? " · " + t("gusts", { v: windSpeedText(gusts) }) : ""));
+    el.windValue.innerHTML = nowrap(escapeHTML(windSpeedText(wind)));
+    const windDirText = direction ? t("windDir", { dir: t(direction) }) : t("wind");
+    let windSubHtml = escapeHTML(windDirText);
+    if (isNum(gusts)) {
+      const gustValue = windSpeedText(gusts);
+      const gustHtml = escapeHTML(t("gusts", { v: "__GUST_VALUE__" })).replace("__GUST_VALUE__", nowrap(escapeHTML(gustValue)));
+      windSubHtml += " · " + gustHtml;
+    }
+    el.windSub.innerHTML = windSubHtml;
 
-    setText(el.rainValue, isNum(rainNow) ? Math.round(rainNow) + "%" : "—");
+    el.rainValue.innerHTML = nowrap(escapeHTML(isNum(rainNow) ? Math.round(rainNow) + "%" : "—"));
     setText(el.rainSub, t("chanceThisHour"));
 
-    setText(el.cloudValue, isNum(clouds) ? Math.round(clouds) + "%" : "—");
+    el.cloudValue.innerHTML = nowrap(escapeHTML(isNum(clouds) ? Math.round(clouds) + "%" : "—"));
     setText(el.cloudSub, isNum(clouds)
       ? (clouds <= 15 ? t("cloudMostlyClear") : clouds <= 50 ? t("cloudSome") : clouds <= 85 ? t("cloudMostlyCloudy") : t("cloudOvercast"))
       : t("subCloud"));
@@ -852,8 +863,7 @@
       { name: t("actWalking"), good: aqi <= 100, limit: aqi <= 150 },
       { name: t("actRunning"), good: aqi <= 50, limit: aqi <= 100 },
       { name: t("actChildren"), good: aqi <= 50, limit: aqi <= 100 },
-      { name: t("actSport"), good: aqi <= 50, limit: aqi <= 100 },
-      { name: t("actMasks"), good: aqi <= 100, limit: aqi <= 200 }
+      { name: t("actSport"), good: aqi <= 50, limit: aqi <= 100 }
     ];
 
     let html = '<div class="air-guide__head"><span class="air-guide__dot" style="background:' + info.color + ';box-shadow:0 0 8px ' + info.color + '"></span>' +
@@ -990,13 +1000,13 @@
     el.exactGrid.innerHTML = spots.map(function (spot) {
       const aqi = spot.aqi != null ? aqiInfo(spot.aqi) : null;
       return '<article class="exact-spot">' +
-        '<div class="exact-spot__head"><strong>' + escapeHTML(spot.name) + '</strong><span>' + escapeHTML(spot.label) + (spot.distance > 0.2 ? " · " + spot.distance.toFixed(1) + " km" : "") + '</span></div>' +
-        '<div class="exact-spot__temp">' + escapeHTML(tempText(spot.tempC)) + '</div>' +
+        '<div class="exact-spot__head"><strong dir="auto">' + escapeHTML(spot.name) + '</strong><span dir="auto">' + escapeHTML(spot.label) + (spot.distance > 0.2 ? " · " + nowrap(spot.distance.toFixed(1) + " km") : "") + '</span></div>' +
+        '<div class="exact-spot__temp">' + nowrap(escapeHTML(tempText(spot.tempC))) + '</div>' +
         '<p class="exact-spot__cond">' + weatherIcon(spot.code, spot.isDay, 20) + escapeHTML(spot.info.label) + '</p>' +
         '<div class="exact-spot__meta">' +
-        '<span>' + escapeHTML(t("feelsInline", { v: tempText(spot.feelsC) })) + '</span>' +
-        '<span>' + escapeHTML(t("humidityInline", { v: isNum(spot.humidity) ? Math.round(spot.humidity) + "%" : "—" })) + '</span>' +
-        '<span>' + escapeHTML(t("windInline", { v: windSpeedText(spot.wind) })) + '</span>' +
+        '<span>' + escapeHTML(t("feelsInline", { v: "__TEMP_VALUE__" })).replace("__TEMP_VALUE__", nowrap(escapeHTML(tempText(spot.feelsC)))) + '</span>' +
+        '<span>' + escapeHTML(t("humidityInline", { v: "__HUMIDITY_VALUE__" })).replace("__HUMIDITY_VALUE__", nowrap(escapeHTML(isNum(spot.humidity) ? Math.round(spot.humidity) + "%" : "—"))) + '</span>' +
+        '<span>' + escapeHTML(t("windInline", { v: "__WIND_VALUE__" })).replace("__WIND_VALUE__", nowrap(escapeHTML(windSpeedText(spot.wind)))) + '</span>' +
         (spot.aqi != null ? '<span class="exact-spot__aqi" style="color:' + aqi.color + '">AQI ' + spot.aqi + ' · ' + escapeHTML(aqi.label) + '</span>' : '') +
         '</div></article>';
     }).join("");
@@ -1188,7 +1198,7 @@
           '</div>'
         : '';
       return '<li class="place-item">' +
-        '<div class="place-item__main"><strong>' + escapeHTML(p.name) + '</strong><span>' + escapeHTML(t(p.type)) + ' · ' + p.dist.toFixed(1) + ' km</span></div>' +
+        '<div class="place-item__main"><strong dir="auto">' + escapeHTML(p.name) + '</strong><span dir="auto">' + escapeHTML(t(p.type)) + ' · ' + p.dist.toFixed(1) + ' km</span></div>' +
         side + '</li>';
     }).join("");
   }
@@ -1252,7 +1262,14 @@
     }
     if (!best) { setText(el.bestTime, ""); return; }
     const time = best.time ? best.time.slice(11, 16) : "";
-    setText(el.bestTime, t("bestTime", { time: time, temp: tempText(best.t), rain: isNum(best.r) ? Math.round(best.r) : 0 }));
+    {
+      const tempVal = tempText(best.t);
+      const rainNum = isNum(best.r) ? Math.round(best.r) : 0;
+      let bestHtml = escapeHTML(t("bestTime", { time: time, temp: tempVal, rain: rainNum }));
+      bestHtml = bestHtml.replace(escapeHTML(tempVal), nowrap(escapeHTML(tempVal)));
+      bestHtml = bestHtml.replace(rainNum + "%", nowrap(rainNum + "%"));
+      el.bestTime.innerHTML = bestHtml;
+    }
   }
 
   function moonPhase(date) {
@@ -1307,7 +1324,14 @@
     const cur = weather && weather.current ? weather.current.temperature_2m : null;
     if (!isNum(cur) || !isNum(state.history)) { el.historyLine.hidden = true; return; }
     const diff = cur - state.history;
-    el.historyLine.textContent = t("historyLine", { diff: (diff >= 0 ? "+" : "") + diff.toFixed(1), last: Math.round(state.history) });
+    {
+      const diffStr = (diff >= 0 ? "+" : "") + diff.toFixed(1);
+      const lastStr = String(Math.round(state.history));
+      let histHtml = escapeHTML(t("historyLine", { diff: diffStr, last: lastStr }));
+      histHtml = histHtml.replace(escapeHTML(diffStr + "°"), nowrap(escapeHTML(diffStr + "°")));
+      histHtml = histHtml.replace(escapeHTML(lastStr + "°"), nowrap(escapeHTML(lastStr + "°")));
+      el.historyLine.innerHTML = histHtml;
+    }
     el.historyLine.hidden = false;
   }
 

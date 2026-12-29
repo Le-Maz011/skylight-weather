@@ -223,7 +223,16 @@
     data.nextFullMoon = astronomyDate(raw.nextFullMoon, raw.zone);
     data.nextNewMoon = astronomyDate(raw.nextNewMoon, raw.zone);
     data.nextEclipse = raw.nextEclipse ? {
-      date: raw.nextEclipse.day + " " + monthName(raw.nextEclipse.month) + " " + raw.nextEclipse.year,
+      date: (function () {
+        const entry = raw.nextEclipse;
+        const d = new Date(Date.UTC(entry.year, entry.month - 1, entry.day));
+        if (!Number.isFinite(d.getTime())) return entry.day + " " + monthName(entry.month) + " " + entry.year;
+        try {
+          return new Intl.DateTimeFormat(currentLocale(), { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(d);
+        } catch (error) {
+          return entry.day + " " + monthName(entry.month) + " " + entry.year;
+        }
+      })(),
       event: raw.nextEclipse.event,
       eventKey: raw.eventKey
     } : null;
@@ -316,7 +325,7 @@
       places.forEach(function (place, i) {
         html += '<button class="suggestion" type="button" role="option" id="suggestion-' + i + '" data-index="' + i + '" aria-selected="false">' +
           '<span class="suggestion__flag" aria-hidden="true">' + flagEmoji(place.country_code) + "</span>" +
-          '<span class="suggestion__text"><span class="suggestion__name">' + escapeHTML(place.name) + '</span><span class="suggestion__meta">' + escapeHTML(metaLine(place)) + "</span></span>" +
+          '<span class="suggestion__text"><span class="suggestion__name" dir="auto">' + escapeHTML(place.name) + '</span><span class="suggestion__meta" dir="auto">' + escapeHTML(metaLine(place)) + "</span></span>" +
           '<svg class="suggestion__arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' +
           "</button>";
       });

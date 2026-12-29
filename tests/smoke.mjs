@@ -198,7 +198,7 @@ expect(document.querySelectorAll("#astroEvents .astro__item").length, 4, "astron
 const astro = text("astroEvents");
 expect(/full moon/i.test(astro) && astro.includes("6 Jan"), true, "full moon event");
 expect(/new moon/i.test(astro) && astro.includes("22 Jan"), true, "new moon event");
-expect(/partial solar eclipse/i.test(astro) && astro.includes("6 Feb 2027"), true, "solar eclipse event");
+expect(/partial solar eclipse/i.test(astro) && astro.includes("6 February 2027"), true, "solar eclipse event");
 expect(/vernal equinox/i.test(astro) && astro.includes("20 Mar"), true, "season event");
 
 const clock = document.getElementById("localClock").textContent;

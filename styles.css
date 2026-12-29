@@ -6,7 +6,7 @@
    ========================================================================== */
 
 /* 1. Tokens & reset ------------------------------------------------------- */
-/* Modam — Arabic and Persian type, copied from the LEGACY project. */
+/* Modam — Arabic and Persian type. */
 @font-face {
   font-family: "Modam";
   src: url("fonts/Modam-Regular.ttf") format("truetype");
