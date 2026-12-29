@@ -227,6 +227,8 @@
     if (name.indexOf("summer") !== -1) return "seasonSummer";
     if (name.indexOf("autumnal") !== -1) return "seasonAutumnal";
     if (name.indexOf("winter") !== -1) return "seasonWinter";
+    if (name.indexOf("perihelion") !== -1) return "seasonPerihelion";
+    if (name.indexOf("aphelion") !== -1) return "seasonAphelion";
     return "";
   }
 

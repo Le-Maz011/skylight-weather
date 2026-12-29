@@ -257,16 +257,37 @@ langSelect.value = "fa";
 langSelect.dispatchEvent(new window.Event("change"));
 expect(document.documentElement.dir, "rtl", "Farsi reads right to left");
 expect(text("placeName"), "London", "place name stays after switching to Farsi");
+expect(text("windSub").includes(msg("dirSW")) && !text("windSub").includes("SW"), true, "Farsi wind direction uses Farsi compass words");
 
 langSelect.value = "ja";
 langSelect.dispatchEvent(new window.Event("change"));
 expect(document.documentElement.lang, "ja", "page language set to Japanese");
 expect(document.documentElement.dir, "ltr", "Japanese reads left to right");
 expect(text("humidityValue"), "78%", "values stay after switching to Japanese");
+expect(text("windSub").includes(msg("dirSW")) && text("windSub").includes("南西"), true, "Japanese wind direction uses Japanese compass words");
 
 langSelect.value = "pl";
 langSelect.dispatchEvent(new window.Event("change"));
 expect(text("tempUnit"), "C", "Celsius label stays after switching to Polish");
+
+/* Unknown astronomy values fall back to clear, translated names */
+langSelect.value = "de";
+langSelect.dispatchEvent(new window.Event("change"));
+expect(window.eval("seasonKey('Perihelion')"), "seasonPerihelion", "perihelion maps to its message key");
+expect(window.eval("seasonKey('Aphelion')"), "seasonAphelion", "aphelion maps to its message key");
+expect(window.eval("seasonKey('Some New Event')"), "", "unknown season maps to an empty key");
+expect(window.eval("eclipseKey('Unusual Solar Event')"), "", "unknown eclipse maps to an empty key");
+
+astronomy.seasons.data = [{ year: 2027, month: 1, day: 3, phenom: "Perihelion", time: "12:00" }];
+document.getElementById("refreshBtn").click();
+await waitFor(() => text("astroEvents").includes(msg("seasonPerihelion")), "translated perihelion event");
+expect(/perihelion/i.test(text("astroEvents")), false, "perihelion shows with no English text in German");
+
+astronomy.seasons.data = [{ year: 2027, month: 1, day: 4, phenom: "Brand New Event", time: "12:00" }];
+astronomy["eclipses/solar/year"].eclipses_in_year = [{ year: 2027, month: 2, day: 6, event: "Unusual Solar Event" }];
+document.getElementById("refreshBtn").click();
+await waitFor(() => text("astroEvents").includes(msg("astroEvent")) && text("astroEvents").includes(msg("eclipseOther")), "fallback names for unknown astronomy values");
+expect(text("astroEvents").includes("Brand New Event") || text("astroEvents").includes("Unusual Solar Event"), false, "unknown astronomy values do not show raw English");
 
 window.close();
 console.log("\n" + checks + " smoke checks passed.");

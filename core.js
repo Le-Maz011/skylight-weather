@@ -185,7 +185,7 @@
 
   function windDirection(degrees) {
     if (!isNum(degrees)) return "";
-    const points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    const points = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW", "dirW", "dirNW"];
     return points[Math.round(degrees / 45) % 8];
   }
 
@@ -471,7 +471,7 @@
       : t("subHumidity"));
 
     setText(el.windValue, windSpeedText(wind));
-    setText(el.windSub, (direction ? t("windDir", { dir: direction }) : t("windPlain")) + (isNum(gusts) ? " · " + t("gusts", { v: windSpeedText(gusts) }) : ""));
+    setText(el.windSub, (direction ? t("windDir", { dir: t(direction) }) : t("windPlain")) + (isNum(gusts) ? " · " + t("gusts", { v: windSpeedText(gusts) }) : ""));
 
     setText(el.rainValue, isNum(rainNow) ? Math.round(rainNow) + "%" : "—");
     setText(el.rainSub, t("chanceThisHour"));
@@ -1293,8 +1293,8 @@
     const items = [];
     if (data.nextFullMoon) items.push({ label: t("nextFullMoon"), value: data.nextFullMoon });
     if (data.nextNewMoon) items.push({ label: t("nextNewMoon"), value: data.nextNewMoon });
-    if (data.nextEclipse) items.push({ label: t("nextSolarEclipse"), value: (data.nextEclipse.eventKey ? t(data.nextEclipse.eventKey) : data.nextEclipse.event) + " · " + data.nextEclipse.date });
-    if (data.nextSeason) items.push({ label: t("nextSeason", { event: data.nextSeason.phenomKey ? t(data.nextSeason.phenomKey) : String(data.nextSeason.phenom).toLowerCase() }), value: data.nextSeason.date });
+    if (data.nextEclipse) items.push({ label: t("nextSolarEclipse"), value: t(data.nextEclipse.eventKey || "eclipseOther") + " · " + data.nextEclipse.date });
+    if (data.nextSeason) items.push({ label: t("nextSeason", { event: t(data.nextSeason.phenomKey || "astroEvent") }), value: data.nextSeason.date });
     if (!items.length) { el.astroEvents.innerHTML = ""; return; }
     el.astroEvents.innerHTML = items.map(function (it) {
       return '<div class="astro__item"><span class="astro__label">' + escapeHTML(it.label) + '</span><span class="astro__value">' + escapeHTML(it.value) + '</span></div>';
