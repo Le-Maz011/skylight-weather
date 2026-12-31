@@ -501,6 +501,37 @@ const swCode = await read("sw.js");
 expect(!/open-meteo|rainviewer|valhalla|transitous|bigdatacloud|overpass/i.test(swCode), true, "service worker leaves weather and route data uncached");
 
 /* ---------------------------------------------------------------------------
+   Notification logic: severe weather creates one browser notification
+   ------------------------------------------------------------------------ */
+class FakeNotification {
+  constructor(title, options) {
+    window.__notifications.push({ title: title, body: options && options.body });
+  }
+  static permission = "granted";
+  static requestPermission() { return Promise.resolve("granted"); }
+}
+window.Notification = FakeNotification;
+window.__notifications = [];
+window.localStorage.removeItem("skylight-last-notify");
+const alertWeather = JSON.parse(JSON.stringify(forecast));
+alertWeather.current.weather_code = 95;
+alertWeather.current.precipitation = 6;
+alertWeather.current.wind_speed_10m = 45;
+alertWeather.current.temperature_2m = 36;
+const alertAir = { us_aqi: 180 };
+await window.eval(`maybeNotify(${JSON.stringify(alertWeather)}, ${JSON.stringify(alertAir)})`);
+expect(window.__notifications.length, 1, "notification logic creates a severe weather alert");
+expect(window.__notifications[0].body.includes("Thunderstorms"), true, "notification lists thunderstorms");
+await window.eval(`maybeNotify(${JSON.stringify(alertWeather)}, ${JSON.stringify(alertAir)})`);
+expect(window.__notifications.length, 1, "notification logic does not repeat the same alert");
+
+/* ---------------------------------------------------------------------------
+   Freshness text: the updated time is shown after data loads
+   ------------------------------------------------------------------------ */
+window.eval("updateDataStatus()");
+expect(text("dataStatus").startsWith("Updated "), true, "freshness text shows the update time");
+
+/* ---------------------------------------------------------------------------
    Offline reload: a saved forecast is shown when the network is unavailable
    ------------------------------------------------------------------------ */
 const offlineHtml = (await read("index.html")).replace(/<script\b[^>]*><\/script>/g, "");
@@ -535,6 +566,8 @@ const offlineText = (id) => offlineDocument.getElementById(id).textContent.trim(
 expect(offlineText("placeName"), "Paris", "offline reload shows the saved city");
 expect(offlineText("tempValue"), "8", "offline reload shows the saved temperature");
 expect(offlineDocument.getElementById("offlineBanner").hidden, false, "offline reload shows the saved-weather banner");
+const savedOffline = JSON.parse(offlineWindow.localStorage.getItem("skylight.lastWeather.v1"));
+expect(JSON.stringify(Object.keys(savedOffline).sort()), JSON.stringify(["air", "airHourly", "place", "savedAt", "weather"]), "offline cache stores only forecast and air data");
 expect(offlineErrors.length, 0, "no page errors on an offline reload");
 offlineDom.window.close();
 
