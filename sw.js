@@ -1,4 +1,4 @@
-const CACHE = 'skylight-v9';
+const CACHE = 'skylight-v24';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -33,17 +33,8 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  // API calls: network-first, fall back to cache
-  if (url.hostname.includes('open-meteo') || url.hostname.includes('usno.navy') || url.hostname.includes('bigdatacloud') || url.hostname.includes('overpass')) {
-    event.respondWith(
-      fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-        return res;
-      }).catch(() => caches.match(req))
-    );
-    return;
-  }
+  // Weather, map and route data always come fresh from the network.
+  // They are not cached, so the page never shows old rain or old travel times.
   if (url.origin !== self.location.origin) return;
   // App shell: serve from cache at once, then refresh the cache in the background
   event.respondWith(

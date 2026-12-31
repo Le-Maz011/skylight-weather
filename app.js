@@ -44,8 +44,9 @@
     const params = new URLSearchParams({
       latitude: String(target.latitude),
       longitude: String(target.longitude),
-      current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility",
+      current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,precipitation,rain,showers,snowfall",
       hourly: "temperature_2m,apparent_temperature,precipitation_probability,weather_code,visibility,uv_index,is_day,wind_speed_10m", 
+      minutely_15: "precipitation_probability,precipitation",
       daily: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max",
       timezone: "auto",
       forecast_days: "7",
@@ -84,13 +85,11 @@
       el.loadError.hidden = true;
       el.dashboard.hidden = false;
       renderWeather(data);
+      setRadarPlace(target);
       refreshTimer = window.setTimeout(function () { refreshSilently(); }, REFRESH_MS);
       fetchAirQuality(target, id);
       fetchAstronomy(target, id);
       fetchHistory(target, id);
-      const radarUrl = "https://www.rainviewer.com/map.html?loc=" + target.latitude + "," + target.longitude + ",8&oFa=0&oFc=0&oFf=0&oFs=0&oFt=0";
-      if (el.radarFrame) el.radarFrame.src = radarUrl;
-      if (el.radarLink) el.radarLink.href = radarUrl;
     } catch (error) {
       if (id !== state.requestId) return;
       if (!state.weather) {
@@ -381,6 +380,46 @@
     };
   }
 
+  const PHOTON_URL = "https://photon.komoot.io/api/";
+
+  function hasPersianScript(text) {
+    return /[\u0600-\u06FF]/.test(String(text || ""));
+  }
+
+  function dedupePlaces(places) {
+    const seen = new Set();
+    return places.filter(function (p) {
+      const key = (p.name || "") + "|" + (p.country_code || "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  /* Photon (OpenStreetMap data) finds Persian-script city names that the
+     Open-Meteo geocoder misses, and ranks Iranian towns first in Farsi. */
+  async function photonSearch(query) {
+    const params = new URLSearchParams({ q: query, limit: "8" });
+    const data = await fetchJSON(PHOTON_URL + "?" + params.toString(), 8000);
+    const features = data && Array.isArray(data.features) ? data.features : [];
+    return features.map(function (feature) {
+      const p = feature && feature.properties ? feature.properties : {};
+      const c = feature && feature.geometry && Array.isArray(feature.geometry.coordinates) ? feature.geometry.coordinates : null;
+      if (!c) return null;
+      if (p.osm_key && p.osm_key !== "place") return null;
+      if (p.type === "other" || p.type === "water") return null;
+      return {
+        name: p.name || p.city || "",
+        country: p.country || "",
+        country_code: p.countrycode || "",
+        admin1: p.state || p.county || "",
+        latitude: c[1],
+        longitude: c[0],
+        photon: true
+      };
+    }).filter(isValidPlace);
+  }
+
   async function geocode(query) {
     const params = new URLSearchParams({
       name: query,
@@ -388,8 +427,127 @@
       language: currentLanguage,
       format: "json"
     });
-    const data = await fetchJSON(GEOCODE_URL + "?" + params.toString(), 9000);
-    return (data && Array.isArray(data.results) ? data.results : []).map(toPlace).filter(isValidPlace);
+    const persian = hasPersianScript(query);
+    const wantPhoton = currentLanguage === "fa" || persian;
+    const [data, photonList] = await Promise.all([
+      fetchJSON(GEOCODE_URL + "?" + params.toString(), 9000).catch(function () { return null; }),
+      wantPhoton ? photonSearch(query).catch(function () { return []; }) : Promise.resolve([])
+    ]);
+    let places = (data && Array.isArray(data.results) ? data.results : []).map(toPlace).filter(isValidPlace);
+    if (wantPhoton && photonList.length) {
+      const extra = persian ? photonList : photonList.filter(function (p) { return p.country_code === "IR"; });
+      if (extra.length) places = dedupePlaces(extra.concat(places));
+    }
+    places = dedupePlaces(await refinePlaceNames(places.slice(0, 8)));
+    return places.slice(0, 6).map(function (p) {
+      return { name: p.name, country: p.country, country_code: p.country_code, admin1: p.admin1 || "", latitude: p.latitude, longitude: p.longitude };
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     Place names: keep city and country names in the chosen language
+     ------------------------------------------------------------------------ */
+  function cleanLocalName(data, fallback) {
+    let name = data && (data.city || data.locality || data.principalSubdivision)
+      ? (data.city || data.locality || data.principalSubdivision)
+      : "";
+    if (!name) return fallback || "";
+    if (name.indexOf("\u060C") !== -1) {
+      const head = name.split("\u060C")[0].trim();
+      if (head) name = head;
+    }
+    return String(name).trim();
+  }
+
+  function shortCountry(name) {
+    return String(name || "").replace("United Kingdom of Great Britain and Northern Ireland", "United Kingdom");
+  }
+
+  function applyLocalizedPlace(place, data) {
+    if (!place || !data) return;
+    const name = cleanLocalName(data, "");
+    if (name) place.name = name;
+    if (data.countryName) place.country = shortCountry(data.countryName);
+    if (data.principalSubdivision && data.principalSubdivision !== name) place.admin1 = data.principalSubdivision;
+  }
+
+  async function reversePlace(lat, lon, lang) {
+    const q = new URLSearchParams({ latitude: String(lat), longitude: String(lon), localityLanguage: lang });
+    return fetchJSON(REVERSE_URL + "?" + q.toString(), 7000);
+  }
+
+  /* Open-Meteo has some weak Farsi spellings for Iranian towns. BigDataCloud
+     returns the proper Persian name for the same coordinates. */
+  async function refinePlaceNames(places) {
+    if (!places.length) return places;
+    const lang = currentLanguage;
+    const targets = places.filter(function (place) {
+      return place.photon || (lang === "fa" && place.country_code === "IR");
+    }).slice(0, 6);
+    await Promise.all(targets.map(async function (place) {
+      try {
+        const data = await reversePlace(place.latitude, place.longitude, lang);
+        if (lang !== currentLanguage) return;
+        const name = cleanLocalName(data, "");
+        if (name) place.name = name;
+        if (data.countryName) place.country = shortCountry(data.countryName);
+        if (data.principalSubdivision) place.admin1 = data.principalSubdivision;
+      } catch (error) { /* keep the original name */ }
+    }));
+    return places;
+  }
+
+  async function localizeCurrentPlace() {
+    const place = state.place;
+    if (!place || !isNum(place.latitude) || !isNum(place.longitude)) return;
+    const id = state.requestId;
+    const lang = currentLanguage;
+    try {
+      const data = await reversePlace(place.latitude, place.longitude, lang);
+      if (id !== state.requestId || lang !== currentLanguage) return;
+      applyLocalizedPlace(place, data);
+      storageSet(STORAGE_PLACE, JSON.stringify(place));
+      renderPlace(place);
+      updateShareUrl(place);
+      syncRadarLabel();
+    } catch (error) { /* keep the current name */ }
+    relocalizeExactSpots(lang, id);
+    localizeFavorites(lang);
+  }
+
+  async function relocalizeExactSpots(lang, id) {
+    const spots = state.exactSpots;
+    if (!spots || !spots.length) return;
+    await Promise.all(spots.map(async function (spot) {
+      try {
+        const data = await reversePlace(spot.lat, spot.lon, lang);
+        if (id !== state.requestId || lang !== currentLanguage || state.exactSpots !== spots) return;
+        const district = cleanLocalName(data, "");
+        const fallback = spot.labelKey ? t(spot.labelKey) : (spot.label || "");
+        spot.name = district && district !== state.place.name ? district : fallback;
+      } catch (error) { /* keep the current name */ }
+    }));
+    if (id === state.requestId && lang === currentLanguage && state.exactSpots === spots) renderExactSpots(spots);
+  }
+
+  async function localizeFavorites(lang) {
+    const list = getFavorites();
+    if (!list.length) return;
+    let changed = false;
+    await Promise.all(list.map(async function (fav) {
+      if (!isValidPlace(fav)) return;
+      const before = JSON.stringify([fav.name, fav.country, fav.admin1]);
+      try {
+        const data = await reversePlace(fav.latitude, fav.longitude, lang);
+        if (lang !== currentLanguage) return;
+        applyLocalizedPlace(fav, data);
+        if (JSON.stringify([fav.name, fav.country, fav.admin1]) !== before) changed = true;
+      } catch (error) { /* keep the saved name */ }
+    }));
+    if (changed && lang === currentLanguage) {
+      saveFavorites(list);
+      renderFavorites();
+    }
   }
 
   async function searchPlaces(query) {
@@ -537,17 +695,12 @@
       };
 
       try {
-        const params = new URLSearchParams({
-          latitude: String(latitude),
-          longitude: String(longitude),
-          localityLanguage: currentLanguage
-        });
-        const data = await fetchJSON(REVERSE_URL + "?" + params.toString(), 7000);
-        const name = data.city || data.locality || data.principalSubdivision || "";
+        const data = await reversePlace(latitude, longitude, currentLanguage);
+        const name = cleanLocalName(data, "");
         const admin1 = data.principalSubdivision && data.principalSubdivision !== name ? data.principalSubdivision : "";
         place = {
           name: name,
-          country: data.countryName || "",
+          country: shortCountry(data.countryName || ""),
           country_code: data.countryCode || "",
           admin1: admin1,
           latitude: latitude,
@@ -651,6 +804,7 @@
     else if (el.placesStatus) el.placesStatus.textContent = t("placesStatusIdle");
     if (el.astroEvents && state.astronomyStatus !== "ready") renderAstronomy();
     if (state.dropdownMode !== "closed") renderSuggestions(state.dropdownMode);
+    syncRadarLabel();
   }
 
   function applyLang(code) {
@@ -659,6 +813,7 @@
     savePrefs();
     translatePage();
     rerenderAll();
+    localizeCurrentPlace();
   }
 
   function bindControls() {
@@ -869,6 +1024,322 @@
   }
 
   /* ------------------------------------------------------------------------
+     Radar map: OpenStreetMap base tiles + live RainViewer radar tiles
+     Built in plain JavaScript so map labels follow the map script correctly
+     in every language (including Persian and other right-to-left text).
+     ------------------------------------------------------------------------ */
+  const RADAR_MAPS_URL = "https://api.rainviewer.com/public/weather-maps.json";
+  const OSM_TILE_URL = "https://tile.openstreetmap.org/";
+  const RADAR_TILE_SIZE = 256;
+  const RADAR_ZOOM_MIN = 4;
+  const RADAR_ZOOM_MAX = 11;
+  const RADAR_ZOOM_MAX_TILE = 7;
+  const radar = {
+    map: null,
+    tiles: null,
+    marker: null,
+    label: null,
+    time: null,
+    playBtn: null,
+    zoomInBtn: null,
+    zoomOutBtn: null,
+    fullBtn: null,
+    center: { lat: 51.5072, lon: -0.1276 },
+    zoom: 8,
+    place: null,
+    host: "",
+    frames: [],
+    frame: 0,
+    playing: false,
+    timer: 0,
+    loaded: false,
+    loading: false,
+    fullscreen: false,
+    raf: 0,
+    drag: null
+  };
+
+  function radarWorldX(lon, zoom) {
+    return ((lon + 180) / 360) * RADAR_TILE_SIZE * Math.pow(2, zoom);
+  }
+
+  function radarWorldY(lat, zoom) {
+    const clamped = Math.max(-85.0511, Math.min(85.0511, lat));
+    const rad = clamped * Math.PI / 180;
+    return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * RADAR_TILE_SIZE * Math.pow(2, zoom);
+  }
+
+  function radarLonAt(x, zoom) {
+    return (x / (RADAR_TILE_SIZE * Math.pow(2, zoom))) * 360 - 180;
+  }
+
+  function radarLatAt(y, zoom) {
+    const n = Math.PI - (2 * Math.PI * y) / (RADAR_TILE_SIZE * Math.pow(2, zoom));
+    return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  }
+
+  function renderRadar() {
+    radar.raf = 0;
+    if (!radar.map || !radar.tiles) return;
+    const width = radar.map.clientWidth || 640;
+    const height = radar.map.clientHeight || 320;
+    const zoom = radar.zoom;
+    const count = Math.pow(2, zoom);
+    const cx = radarWorldX(radar.center.lon, zoom);
+    const cy = radarWorldY(radar.center.lat, zoom);
+    const left = cx - width / 2;
+    const top = cy - height / 2;
+    const x0 = Math.floor(left / RADAR_TILE_SIZE);
+    const x1 = Math.floor((left + width) / RADAR_TILE_SIZE);
+    const y0 = Math.max(0, Math.floor(top / RADAR_TILE_SIZE));
+    const y1 = Math.min(count - 1, Math.floor((top + height) / RADAR_TILE_SIZE));
+    let baseHtml = "";
+    for (let ty = y0; ty <= y1; ty += 1) {
+      for (let tx = x0; tx <= x1; tx += 1) {
+        const wrap = ((tx % count) + count) % count;
+        const style = "left:" + fx(tx * RADAR_TILE_SIZE - left) + "px;top:" + fx(ty * RADAR_TILE_SIZE - top) + "px;";
+        baseHtml += '<img class="radar__tile" alt="" draggable="false" src="' + OSM_TILE_URL + zoom + "/" + wrap + "/" + ty + '.png" style="' + style + '">';
+      }
+    }
+    const frame = radar.frames[radar.frame];
+    let radarHtml = "";
+    if (frame && radar.host) {
+      // RainViewer radar tiles cover zoom levels up to 7; magnify them for closer views.
+      const rz = Math.min(zoom, RADAR_ZOOM_MAX_TILE);
+      const rcount = Math.pow(2, rz);
+      const scale = Math.pow(2, zoom - rz);
+      const rcx = radarWorldX(radar.center.lon, rz);
+      const rcy = radarWorldY(radar.center.lat, rz);
+      const rleft = rcx - (width / 2) / scale;
+      const rtop = rcy - (height / 2) / scale;
+      const rx0 = Math.floor(rleft / RADAR_TILE_SIZE);
+      const rx1 = Math.floor((rleft + width / scale) / RADAR_TILE_SIZE);
+      const ry0 = Math.max(0, Math.floor(rtop / RADAR_TILE_SIZE));
+      const ry1 = Math.min(rcount - 1, Math.floor((rtop + height / scale) / RADAR_TILE_SIZE));
+      const size = RADAR_TILE_SIZE * scale;
+      for (let ty = ry0; ty <= ry1; ty += 1) {
+        for (let tx = rx0; tx <= rx1; tx += 1) {
+          const wrap = ((tx % rcount) + rcount) % rcount;
+          const px = (tx * RADAR_TILE_SIZE - rleft) * scale;
+          const py = (ty * RADAR_TILE_SIZE - rtop) * scale;
+          radarHtml += '<img class="radar__tile radar__tile--radar" alt="" draggable="false" src="' + radar.host + frame.path + "/256/" + rz + "/" + wrap + "/" + ty + '/6/1_1.png" style="left:' + fx(px) + 'px;top:' + fx(py) + 'px;width:' + fx(size) + 'px;height:' + fx(size) + 'px;">';
+        }
+      }
+    }
+    radar.tiles.innerHTML = baseHtml + radarHtml;
+    if (radar.marker && radar.place) {
+      const mx = radarWorldX(radar.place.longitude, zoom) - left;
+      const my = radarWorldY(radar.place.latitude, zoom) - top;
+      radar.marker.style.left = fx(mx) + "px";
+      radar.marker.style.top = fx(my) + "px";
+      radar.marker.hidden = mx < -80 || mx > width + 80 || my < -80 || my > height + 80;
+    }
+  }
+
+  function scheduleRadar() {
+    if (radar.raf) return;
+    if (window.requestAnimationFrame) {
+      radar.raf = window.requestAnimationFrame(renderRadar);
+    } else {
+      renderRadar();
+    }
+  }
+
+  function updateRadarTime() {
+    if (!radar.time) return;
+    const frame = radar.frames[radar.frame];
+    if (!frame) { radar.time.textContent = ""; return; }
+    const date = new Date(frame.time * 1000);
+    const zone = (state.weather && state.weather.timezone) || "UTC";
+    let clock;
+    try {
+      clock = new Intl.DateTimeFormat(currentLocale(), { timeZone: zone, hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+    } catch (error) {
+      clock = date.toISOString().slice(11, 16);
+    }
+    radar.time.textContent = t("updatedAt", { time: clock });
+  }
+
+  function setRadarPlayButton() {
+    if (!radar.playBtn) return;
+    radar.playBtn.textContent = radar.playing ? "⏸" : "▶";
+    radar.playBtn.setAttribute("aria-label", t(radar.playing ? "radarPause" : "radarPlay"));
+    radar.playBtn.setAttribute("aria-pressed", radar.playing ? "true" : "false");
+  }
+
+  function startRadarPlayback() {
+    window.clearInterval(radar.timer);
+    radar.timer = 0;
+    if (!radar.playing || radar.frames.length < 2) return;
+    radar.timer = window.setInterval(function () {
+      radar.frame = (radar.frame + 1) % radar.frames.length;
+      updateRadarTime();
+      renderRadar();
+    }, 700);
+  }
+
+  function toggleRadarPlay() {
+    radar.playing = !radar.playing;
+    if (radar.playing && radar.frames.length) radar.frame = 0;
+    setRadarPlayButton();
+    updateRadarTime();
+    startRadarPlayback();
+    scheduleRadar();
+  }
+
+  function zoomRadar(delta) {
+    const next = Math.max(RADAR_ZOOM_MIN, Math.min(RADAR_ZOOM_MAX, radar.zoom + delta));
+    if (next === radar.zoom) return;
+    radar.zoom = next;
+    scheduleRadar();
+  }
+
+  function radarPointerDown(event) {
+    if (event.button != null && event.button !== 0) return;
+    if (event.target && event.target.closest && event.target.closest(".radar__controls, .radar__attr")) return;
+    radar.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, lat: radar.center.lat, lon: radar.center.lon };
+    if (radar.map.setPointerCapture) {
+      try { radar.map.setPointerCapture(event.pointerId); } catch (error) { /* optional */ }
+    }
+    radar.map.classList.add("is-dragging");
+    event.preventDefault();
+  }
+
+  function radarPointerMove(event) {
+    if (!radar.drag || event.pointerId !== radar.drag.id) return;
+    if (event.target && event.target.closest && event.target.closest(".radar__controls")) return;
+    const zoom = radar.zoom;
+    const world = RADAR_TILE_SIZE * Math.pow(2, zoom);
+    const cx = radarWorldX(radar.drag.lon, zoom) - (event.clientX - radar.drag.x);
+    const cy = radarWorldY(radar.drag.lat, zoom) - (event.clientY - radar.drag.y);
+    const wrapped = ((cx % world) + world) % world;
+    radar.center.lon = radarLonAt(wrapped, zoom);
+    radar.center.lat = Math.max(-85, Math.min(85, radarLatAt(Math.max(0, Math.min(world - 0.01, cy)), zoom)));
+    scheduleRadar();
+  }
+
+  function radarPointerUp() {
+    if (!radar.drag) return;
+    radar.drag = null;
+    radar.map.classList.remove("is-dragging");
+  }
+
+  function radarWheel(event) {
+    if (event.target && event.target.closest && event.target.closest(".radar__controls")) return;
+    event.preventDefault();
+    zoomRadar(event.deltaY < 0 ? 1 : -1);
+  }
+
+  /* Arrow keys move the map and plus or minus keys zoom it, so the map
+     works without a mouse. */
+  function radarKey(event) {
+    if (event.target && event.target !== radar.map) return;
+    const step = event.shiftKey ? 0.4 : 0.15;
+    let used = true;
+    if (event.key === "ArrowLeft") radar.center.lon -= step;
+    else if (event.key === "ArrowRight") radar.center.lon += step;
+    else if (event.key === "ArrowUp") radar.center.lat += step * 0.6;
+    else if (event.key === "ArrowDown") radar.center.lat -= step * 0.6;
+    else if (event.key === "+" || event.key === "=") zoomRadar(1);
+    else if (event.key === "-" || event.key === "_") zoomRadar(-1);
+    else used = false;
+    if (used) {
+      event.preventDefault();
+      scheduleRadar();
+    }
+  }
+
+  function toggleRadarFullscreen() {
+    radar.fullscreen = !radar.fullscreen;
+    const card = radar.map ? radar.map.closest(".radar") : null;
+    if (card) card.classList.toggle("is-full", radar.fullscreen);
+    document.body.classList.toggle("radar-full-open", radar.fullscreen);
+    if (radar.fullBtn) radar.fullBtn.setAttribute("aria-pressed", radar.fullscreen ? "true" : "false");
+    scheduleRadar();
+    window.setTimeout(scheduleRadar, 50);
+  }
+
+  async function loadRadar() {
+    if (radar.loaded || radar.loading) return;
+    radar.loading = true;
+    try {
+      const data = await fetchJSON(RADAR_MAPS_URL, 9000);
+      const past = data && data.radar && Array.isArray(data.radar.past) ? data.radar.past : [];
+      const nowcast = data && data.radar && Array.isArray(data.radar.nowcast) ? data.radar.nowcast : [];
+      const frames = past.concat(nowcast).filter(function (frame) { return frame && frame.path; });
+      if (!frames.length) throw new Error("No radar frames");
+      radar.host = data.host || "https://tilecache.rainviewer.com";
+      radar.frames = frames;
+      radar.frame = Math.max(0, past.length - 1);
+      radar.loaded = true;
+      updateRadarTime();
+      renderRadar();
+      if (radar.playing) startRadarPlayback();
+    } catch (error) {
+      radar.frames = [];
+      radar.host = "";
+      renderRadar();
+    } finally {
+      radar.loading = false;
+    }
+  }
+
+  function setRadarPlace(place) {
+    if (!place || !isNum(place.latitude) || !isNum(place.longitude)) return;
+    radar.place = { latitude: place.latitude, longitude: place.longitude, name: place.name || "" };
+    radar.center = { lat: place.latitude, lon: place.longitude };
+    radar.zoom = 8;
+    syncRadarLabel();
+    scheduleRadar();
+    loadRadar();
+  }
+
+  function syncRadarLabel() {
+    if (radar.label) radar.label.textContent = (state.place && state.place.name) || "";
+    if (radar.map) radar.map.setAttribute("aria-label", t("radarFrameTitle"));
+    if (radar.zoomInBtn) radar.zoomInBtn.setAttribute("aria-label", t("radarZoomIn"));
+    if (radar.zoomOutBtn) radar.zoomOutBtn.setAttribute("aria-label", t("radarZoomOut"));
+    setRadarPlayButton();
+    updateRadarTime();
+  }
+
+  function initRadar() {
+    radar.map = $("radarMap");
+    if (!radar.map) return;
+    radar.tiles = $("radarTiles");
+    radar.marker = $("radarMarker");
+    radar.label = $("radarLabel");
+    radar.time = $("radarTime");
+    radar.playBtn = $("radarPlay");
+    radar.zoomInBtn = $("radarZoomIn");
+    radar.zoomOutBtn = $("radarZoomOut");
+    radar.fullBtn = el.radarLink;
+    const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    radar.playing = !reduceMotion;
+    setRadarPlayButton();
+    if (radar.playBtn) radar.playBtn.addEventListener("click", toggleRadarPlay);
+    if (radar.zoomInBtn) radar.zoomInBtn.addEventListener("click", function () { zoomRadar(1); });
+    if (radar.zoomOutBtn) radar.zoomOutBtn.addEventListener("click", function () { zoomRadar(-1); });
+    if (radar.fullBtn) radar.fullBtn.addEventListener("click", toggleRadarFullscreen);
+    radar.map.addEventListener("pointerdown", radarPointerDown);
+    radar.map.addEventListener("pointermove", radarPointerMove);
+    radar.map.addEventListener("pointerup", radarPointerUp);
+    radar.map.addEventListener("pointercancel", radarPointerUp);
+    radar.map.addEventListener("wheel", radarWheel, { passive: false });
+    radar.map.addEventListener("keydown", radarKey);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && radar.fullscreen) toggleRadarFullscreen();
+    });
+    if ("ResizeObserver" in window) {
+      const observer = new ResizeObserver(function () { scheduleRadar(); });
+      observer.observe(radar.map);
+    } else {
+      window.addEventListener("resize", scheduleRadar);
+    }
+    syncRadarLabel();
+  }
+
+  /* ------------------------------------------------------------------------
      Scene & events
      ------------------------------------------------------------------------ */
   function initScene() {
@@ -1003,8 +1474,8 @@
     el.visSub = $("visSub");
     el.aqiValue = $("aqiValue");
     el.historyLine = $("historyLine");
-    el.radarFrame = $("radarFrame");
     el.radarLink = $("radarLink");
+    el.radarNow = $("radarNow");
     el.shareBtn = $("shareBtn");
     el.pollenValue = $("pollenValue");
     el.pollenSub = $("pollenSub");
@@ -1038,6 +1509,7 @@
     el.toast = $("toast");
 
     initScene();
+    initRadar();
     bindEvents();
     el.langSelect = $("langSelect");
     bindControls();

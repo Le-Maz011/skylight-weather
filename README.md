@@ -25,7 +25,8 @@ Skylight turns live forecast data into one clear page, styled like a small print
 - **A bigger live clock** with seconds, updating every second, shown in the city's own time zone.
 - **Air-quality activity guide**: tells you at a glance whether the air is good enough for walking, running or cycling, children and older adults and outdoor sport, using US AQI plus PM2.5, PM10, ozone, NO₂, SO₂ and CO.
 - **Exact local spots**: a button labelled **Exact** loads five nearby on-point spots, each with its own weather, humidity, wind and air quality, plus a district name from reverse geocoding. Weather and air can change from street to street, so this shows the differences instead of one city-wide number.
-- **Places to go**: with the exact spots, Skylight lists nearby cafes, restaurants, parks, museums, libraries and attractions from OpenStreetMap, sorted for the current hour, temperature and air quality, and marked open or closed now using their opening hours.
+- **Places to go**: with the exact spots, Skylight suggests 3 to 10 nearby cafes, restaurants, parks, museums, libraries and attractions from OpenStreetMap within 1.5 km. The list changes with the current weather, time of day and air quality. Cafes and other venues that are closed now are left out, each place shows its opening hours and open or closed status and a short reason why it was picked (close by, good in this weather, or good to be outside now), and there are no suggestions when fewer than three good open places are nearby or when the air quality is very poor.
+- **Travel times**: each exact spot card and each recommended place shows a trip time from the selected location by walking, bike, motorbike, car and bus. Walk, bike, motorbike and car use real roads from OpenStreetMap data, get longer in rain or snow, and bus uses real timetable trips where local timetable data exists. A trip over two hours, or a first bus more than an hour away (such as the first morning bus at night), is not used. A time without real data shows a `≈` mark and comes from a distance estimate. Each exact spot also says when to leave to get there before the next rain or before sunset.
 - **Weather alerts**: shows a notice when conditions are extreme: very hot, very cold, high wind, heavy rain, thunderstorms, poor air quality, high UV, fog or snow.
 - **Clothing suggestions**: a short note on what to wear, based on temperature, rain, wind, UV and air quality.
 - **Best outdoor time**: scans the next 24 hours and points to the most pleasant hour, combining temperature, rain, wind, UV and air quality.
@@ -60,8 +61,12 @@ The background theme and the porthole scene change automatically from the WMO we
 - **JavaScript (ES2020+)**: no libraries and no framework. Uses `fetch` with timeouts, `AbortController`, `Intl.DateTimeFormat`, the Geolocation API, `localStorage`, a `ResizeObserver`, and SVG built from data and coloured from the active theme.
 - **Data**
   - [Open-Meteo](https://open-meteo.com/): forecast, geocoding and air-quality APIs, including multi-coordinate requests and US/European AQI with PM10, PM2.5, ozone, NO₂, SO₂ and CO. Free, no API key needed.
-  - [BigDataCloud](https://www.bigdatacloud.com/): reverse geocoding for the "use my location" button and district names for on-point spots.
-  - [OpenStreetMap](https://www.openstreetmap.org/): Overpass API for nearby places and their opening hours. Free, no API key needed.
+  - [BigDataCloud](https://www.bigdatacloud.com/): reverse geocoding for the "use my location" button, district names for on-point spots, and localized city and country names when the language changes or when an Iranian town is searched in Farsi.
+  - [OpenStreetMap](https://www.openstreetmap.org/): standard map tiles for the radar map, and the Overpass API for nearby places and their opening hours. Free, no API key needed.
+  - [RainViewer](https://www.rainviewer.com/): radar frame list and radar tiles for the live precipitation map. Free, no API key needed.
+  - [Photon](https://photon.komoot.io/) by Komoot: extra city search from OpenStreetMap data, used for Persian-script searches and to find Iranian towns in Farsi. Free, no API key needed.
+  - [Valhalla](https://valhalla.github.io/valhalla/) on the FOSSGIS public server (`valhalla1.openstreetmap.de`): route times for walking, bike, motorbike and car from the selected location to each recommended place. Free, no API key needed.
+  - [Transitous](https://transitous.org/) (`api.transitous.org`, MOTIS): real bus and train trip times from local timetable data for the selected location to each place, one request per place. Long night trips and first buses more than an hour away are left out, so the bus time falls back to an estimate. Free, no API key needed.
 - **Fonts**: [Instrument Serif](https://fonts.google.com/specimen/Instrument+Serif), [DM Sans](https://fonts.google.com/specimen/DM+Sans) and [DM Mono](https://fonts.google.com/specimen/DM+Mono) from Google Fonts, plus Noto Sans and Noto Serif families from Google Fonts for non-Latin scripts. The Modam font for Persian and Arabic lives in `fonts/`.
 
 No keys, no accounts, no build tools and no runtime dependencies.
@@ -91,16 +96,17 @@ npm test
 `npm test` does two things:
 
 - **Syntax check**: `node --check` on `i18n.js`, `core.js`, `app.js` and `sw.js`.
-- **Smoke test**: loads `index.html` in jsdom with fixed API responses, runs the app and checks that key values render: place, temperature, feels like, high and low, humidity, wind, rain chance, clouds, UV, pressure, visibility, air quality, pollen, history line, sun times, moon phase, hourly chart, seven-day list, astronomy events, clocks and radar link. It also checks that the unit, theme, hourly and language controls update the page, and that every language has every message.
+- **Smoke test**: loads `index.html` in jsdom with fixed API responses, runs the app and checks that key values render: place, temperature, feels like, high and low, humidity, wind, rain chance, clouds, UV, pressure, visibility, air quality, pollen, history line, sun times, moon phase, hourly chart, seven-day list, astronomy events, clocks and radar map tiles. It also checks that the unit, theme, hourly and language controls update the page, and that every language has every message.
 
 ## How it works
 
-1. **Search or locate** gives a place with a name and coordinates. Typing calls the Open-Meteo geocoding API after a short delay, so requests are not sent on every keypress.
+1. **Search or locate** gives a place with a name and coordinates. Typing calls the Open-Meteo geocoding API after a short delay, so requests are not sent on every keypress. In Farsi or with Persian-script text, Photon adds OpenStreetMap city matches so Iranian towns are found and ranked correctly. BigDataCloud then supplies the localized city and country name.
 2. **One forecast request** fetches current conditions, 24+ hours of hourly data and 7 days of daily data in a single call. Air quality comes from a second request and fills in when it arrives.
-3. **Exact local spots** are fetched on demand from five nearby coordinates, each with its own forecast and air quality, plus reverse-geocoded district names.
-4. **Places** come from OpenStreetMap's Overpass API and are scored by weather, air quality, time of day and open-now status, using a small client-side parser for common opening-hours formats.
-5. **Rendering is plain functions**: the current weather, hourly chart, daily list, sun arc and metric tiles are each drawn from that data. The chart is generated as SVG, coloured from the theme's CSS variables, and redrawn when the window is resized, the unit changes or the theme changes.
-6. **The theme updates** by setting one name on the page (`clear-day`, `rain`, `storm`, and so on). CSS variables change the paper, ink, background and accents, while the same name shows or hides the sun, moon, clouds, rain, snow, fog and lightning inside the porthole.
+3. **Exact local spots** are fetched on demand from five nearby coordinates, each with its own forecast and air quality, plus reverse-geocoded district names. Each card also shows walking, bike, motorbike, car and bus times from the selected location, and a leave-by time for the next rain or sunset.
+4. **Places** come from OpenStreetMap's Overpass API inside a 1.5 km radius and are filtered and scored by weather, air quality, time of day and open-now status, using a small client-side parser for common opening-hours formats. Walk, bike, motorbike and car times come from the free Valhalla routing server (FOSSGIS) as one request per mode for the whole list, and bus times come from Transitous timetable data as one request per place; rain and snow add a slowdown. Results are kept in memory for 10 minutes, any mode without real data shows a `≈` estimate from distance, and if a service fails the page keeps working. Place and city names follow the selected language: Open-Meteo returns translated names, BigDataCloud fixes and translates names for Iranian towns in Farsi, and OpenStreetMap `name:*` tags are used for nearby places when present.
+5. **The radar map** is built in plain JavaScript: OpenStreetMap base tiles draw the map and its labels (so Persian and other right-to-left names are shaped and ordered correctly), RainViewer's public API provides the latest radar frames and tiles, and the play, pause, zoom, drag and full-screen controls work with no library. The map takes keyboard focus: arrow keys move it and plus or minus zoom. The rain card uses Open-Meteo's 15-minute precipitation values and current rain amount when available, and the radar card says when rain will reach the selected spot.
+6. **Rendering is plain functions**: the current weather, hourly chart, daily list, sun arc and metric tiles are each drawn from that data. The chart is generated as SVG, coloured from the theme's CSS variables, and redrawn when the window is resized, the unit changes or the theme changes.
+7. **The theme updates** by setting one name on the page (`clear-day`, `rain`, `storm`, and so on). CSS variables change the paper, ink, background and accents, while the same name shows or hides the sun, moon, clouds, rain, snow, fog and lightning inside the porthole.
 
 ## Project structure
 
@@ -133,7 +139,7 @@ npm test
 
 ## Attribution
 
-Weather and air-quality data by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Reverse geocoding by [BigDataCloud](https://www.bigdatacloud.com/). Places by [OpenStreetMap](https://www.openstreetmap.org/) (ODbL). Fonts by Google Fonts.
+Weather and air-quality data by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Reverse geocoding by [BigDataCloud](https://www.bigdatacloud.com/). Places and routes by [OpenStreetMap](https://www.openstreetmap.org/) (ODbL), with routing by [Valhalla](https://valhalla.github.io/valhalla/) on the FOSSGIS server. Fonts by Google Fonts.
 
 ---
 
@@ -141,9 +147,9 @@ Built by [Le-Maz011](https://github.com/Le-Maz011).
 
 ## What's new
 
-- **PWA + offline cache**: installable, with a service worker that caches the app shell and the last forecast.
+- **PWA + offline cache**: installable, with a service worker that caches the app shell; live weather, radar and route data always load fresh from the network.
 - **Light mode**: toggle between dark and light themes; preference is saved.
-- **Precipitation radar**: live RainViewer radar map for the selected city, with playback controls and a full-screen link.
+- **Precipitation radar**: live radar map built from OpenStreetMap base tiles and RainViewer radar tiles, with drag, zoom, playback, a radar time label and a full-screen view. Map labels render correctly in every script, including Farsi.
 - **Historical context**: "vs this day last year" line on the hero card.
 - **Pollen forecast**: allergen levels as a metric card (Europe).
 - **Astronomy**: next full moon, new moon, solar eclipse and season event.
@@ -152,3 +158,4 @@ Built by [Le-Maz011](https://github.com/Le-Maz011).
 - **Share as image**: build a 1200×630 weather card of the current city and share it through the device share sheet, or save it as a PNG.
 - **Accessibility**: keyboard-navigable chart, ARIA labels, high-contrast support.
 - **Seventeen languages**: added German, Danish, Dutch, Farsi, Japanese, Korean and Polish, with per-script fonts (Modam for Persian and Arabic, Noto families for other scripts) and size tweaks for each script.
+- **Honest travel times**: real bus trips from timetable data, a `≈` mark on estimates, cached route times, a leave-by hint for rain or sunset, and a short reason on each recommended place.
