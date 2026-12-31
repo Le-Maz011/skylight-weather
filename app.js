@@ -178,6 +178,10 @@
     renderAlerts(state.weather, state.air);
     renderAqiForecast(state.airHourly);
     updateDataStatus();
+    if (state.place && state.weather) {
+      storageSet(STORAGE_LAST_WEATHER, JSON.stringify({ place: state.place, weather: state.weather, air: state.air, airHourly: state.airHourly, savedAt: Date.now() }));
+      updateFavoriteCache(state.place, state.weather, state.air, state.airHourly);
+    }
     maybeNotify(state.weather, state.air);
   }
 
