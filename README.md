@@ -86,7 +86,7 @@ Or use the [live app](https://le-maz011.github.io/skylight-weather/). The first 
 
 ## Tests
 
-The tests use Node.js 24 and jsdom. They do not need an internet connection. A GitHub Actions workflow runs them on every push and pull request.
+The tests use Node.js 24, jsdom and Playwright. They do not need an internet connection. A GitHub Actions workflow runs them on every push and pull request.
 
 ```bash
 npm install
@@ -97,6 +97,7 @@ npm test
 
 - **Syntax check**: `node --check` on `i18n.js`, `core.js`, `app.js` and `sw.js`.
 - **Smoke test**: loads `index.html` in jsdom with fixed API responses, runs the app and checks that key values render: place, temperature, feels like, high and low, humidity, wind, rain chance, clouds, UV, pressure, visibility, air quality, pollen, history line, sun times, moon phase, hourly chart, seven-day list, astronomy events, clocks and radar map tiles. It also checks that the unit, theme, hourly and language controls update the page, and that every language has every message.
+- **Layout test**: loads the page in Chromium at desktop (1440px), tablet (820px) and phone (390px) widths with fixed API data, and checks that the page has no horizontal overflow, that cards sit side by side on desktop, stack on smaller screens and that the metric cards fit their rows. Run it with `npm run test:layout` after `npx playwright install chromium`.
 
 ## How it works
 

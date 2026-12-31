@@ -1795,7 +1795,7 @@
 
   function updateDataStatus() {
     if (!el.dataStatus) return;
-    el.dataStatus.textContent = 'Updated ' + new Date().toLocaleTimeString();
+    el.dataStatus.textContent = t("updatedAt", { time: new Date().toLocaleTimeString(currentLocale()) });
   }
 
   function formatAge(ms) {

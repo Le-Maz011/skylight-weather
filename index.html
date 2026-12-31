@@ -16,9 +16,9 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="styles.css?v=18">
   <link rel="stylesheet" href="weather.css?v=22">
-  <script src="i18n.js?v=17" defer></script>
+  <script src="i18n.js?v=18" defer></script>
   <script src="core.js?v=25" defer></script>
-  <script src="app.js?v=18" defer></script>
+  <script src="app.js?v=19" defer></script>
 </head>
 <body data-theme="clear-night">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -137,7 +137,7 @@
                 <path d="M20 11a8 8 0 1 0-2.3 5.7"/>
                 <path d="M20 5v6h-6"/>
               </svg>
-              <span id="updatedText">Updated just now</span>
+              <span id="updatedText" data-i18n="updatedJustNow">Updated just now</span>
             </button>
           </div>
 
@@ -433,18 +433,18 @@
     <footer class="footer">
       <p><span data-i18n="footerData">Weather data by</span> <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a><span class="sep" aria-hidden="true"></span><span data-i18n="footerPlaces">Places by</span> <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">OpenStreetMap</a><span class="sep" aria-hidden="true"></span><span data-i18n="footerGeo">Reverse geocoding by</span> <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener noreferrer">BigDataCloud</a></p>
       <p data-i18n="footerBuilt">Built with HTML, CSS &amp; JavaScript.</p>
-      <p><button class="link-btn" id="privacyBtn" type="button">Privacy &amp; data</button> <span id="dataStatus" class="data-status" aria-live="polite"></span></p>
+      <p><button class="link-btn" id="privacyBtn" type="button" data-i18n="privacyBtn">Privacy &amp; data</button> <span id="dataStatus" class="data-status" aria-live="polite"></span></p>
     </footer>
   </div>
 
   <div class="modal" id="privacyModal" hidden role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
     <div class="modal__panel" tabindex="-1">
-      <h2 id="privacyTitle">Privacy &amp; data</h2>
-      <p>Skylight runs in your browser. It stores only this on your device: your last city, unit, theme, language, favorites and saved weather.</p>
-      <p>Saved weather includes the forecast and air data only. It does not store history or astronomy data.</p>
-      <p>It sends your city or coordinates to weather, air quality, geocoding, map, route and timetable services to get live data. It does not create an account.</p>
-      <p>You can clear this data in your browser settings.</p>
-      <button class="btn-primary" id="privacyClose" type="button">Close</button>
+      <h2 id="privacyTitle" data-i18n="privacyTitle">Privacy &amp; data</h2>
+      <p data-i18n="privacyP1">Skylight runs in your browser. It stores only this on your device: your last city, unit, theme, language, favorites and saved weather.</p>
+      <p data-i18n="privacyP2">Saved weather includes the forecast and air data only. It does not store history or astronomy data.</p>
+      <p data-i18n="privacyP3">It sends your city or coordinates to weather, air quality, geocoding, map, route and timetable services to get live data. It does not create an account.</p>
+      <p data-i18n="privacyP4">You can clear this data in your browser settings.</p>
+      <button class="btn-primary" id="privacyClose" type="button" data-i18n="privacyClose">Close</button>
     </div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
