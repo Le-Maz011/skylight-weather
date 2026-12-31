@@ -1,4 +1,4 @@
-const CACHE = 'skylight-v29';
+const CACHE = 'skylight-v30';
 const INDEX_URL = './index.html';
 const APP_SHELL = [
   './',
@@ -34,6 +34,20 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // Navigations prefer the network so an offline reload can use the latest
+  // cached app shell instead of a stale page.
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).then(function (res) {
+        const copy = res.clone();
+        caches.open(CACHE).then(function (c) { c.put(INDEX_URL, copy).catch(function () {}); }).catch(function () {});
+        return res;
+      }).catch(function () {
+        return caches.match(INDEX_URL).then(function (cached) { return cached || caches.match('./'); });
+      })
+    );
+    return;
+  }
   // Weather, map and route data always come fresh from the network.
   // They are not cached, so the page never shows old rain or old travel times.
   if (url.origin !== self.location.origin) return;
