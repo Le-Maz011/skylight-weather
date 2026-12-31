@@ -106,30 +106,9 @@
       fetchHistory(target, id);
     } catch (error) {
       if (id !== state.requestId) return;
-      let cached = null;
-      try { cached = JSON.parse(storageGet(STORAGE_LAST_WEATHER) || "null"); } catch (e) { cached = null; }
-      if ((!cached || !cached.weather || (cached.place && !samePlace(cached.place, target))) && !state.weather) {
-        const favoriteCached = getFavorites().find(function (item) { return samePlace(item, target) && item.cached && item.cached.weather; });
-        if (favoriteCached) cached = { place: favoriteCached, weather: favoriteCached.cached.weather, air: favoriteCached.cached.air, airHourly: favoriteCached.cached.airHourly, savedAt: favoriteCached.cached.savedAt };
-      }
-      if (cached && cached.weather && (!state.weather)) {
-        state.weather = cached.weather;
-        state.place = cached.place || target;
-        state.air = cached.air || null;
-        state.airHourly = cached.airHourly || null;
-        state.airStatus = state.air ? "ready" : "error";
-        state.astronomyStatus = state.astronomy ? "ready" : "error";
-        el.loadError.hidden = true;
-        el.dashboard.hidden = false;
-        renderWeather(state.weather);
-        renderNowcast(state.weather);
-        renderMetrics();
-        renderAlerts(state.weather, state.air);
-        if (el.offlineBanner) {
-          el.offlineBanner.hidden = false;
-          if (el.offlineWhen) el.offlineWhen.textContent = formatAge(cached.savedAt || Date.now());
-        }
-        updateOfflineAge();
+      const cached = findCachedWeather(target);
+      if (cached && cached.weather && !state.weather) {
+        applyCachedWeather(cached, target);
         showToast(t("toastRefreshFail"));
       } else if (!state.weather) {
         el.dashboard.hidden = true;
@@ -1743,7 +1722,7 @@
   function saveFavorite() {
     if (!state.place) return;
     const list = getFavorites();
-    if (list.some(function (p) { return p.name === state.place.name && p.latitude === state.place.latitude; })) {
+    if (list.some(function (p) { return samePlace(p, state.place); })) {
       showToast(t("toastAlreadySaved"));
       return;
     }
