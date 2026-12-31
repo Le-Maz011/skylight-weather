@@ -113,6 +113,7 @@
       } else if (!state.weather) {
         el.dashboard.hidden = true;
         el.loadError.hidden = false;
+        if (el.retryBtn) el.retryBtn.focus();
       } else {
         showToast(t("toastRefreshFail"));
       }

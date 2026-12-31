@@ -93,7 +93,7 @@
     <div class="offline-banner" id="offlineBanner" hidden role="status">Showing saved weather from <span id="offlineWhen">—</span>.</div>
 
     <main id="main">
-      <section class="load-error glass" id="loadError" hidden aria-labelledby="loadErrorTitle">
+      <section class="load-error glass" id="loadError" hidden role="alert" aria-labelledby="loadErrorTitle">
         <div class="load-error__icon" aria-hidden="true">
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M7.5 18.5h9.7a4.3 4.3 0 0 0 .7-8.54A6.4 6.4 0 0 0 5.8 9.3a4.6 4.6 0 0 0 1.7 9.2Z"/>
@@ -119,7 +119,7 @@
                 </svg>
               </span>
               <div class="place__text">
-                <h1 id="placeName" dir="auto" data-i18n="loadingWeather">Loading weather</h1>
+                <h1 id="placeName" dir="auto" data-i18n="loadingWeather" aria-live="polite">Loading weather</h1>
                 <p class="place__meta">
                   <span class="place__country" id="placeCountry" dir="auto">—</span>
                   <span class="sep meta-sep" aria-hidden="true"></span>
@@ -152,14 +152,14 @@
                 <span class="hero__degree" aria-hidden="true">°<span class="hero__unit" id="tempUnit">C</span></span>
               </div>
               <p class="hero__feels"><span data-i18n="feelsLike">Feels like</span> <strong id="feelsLike">--°</strong></p>
-               <p class="history-line" id="historyLine" hidden></p>
+               <p class="history-line" id="historyLine" hidden aria-live="polite"></p>
               <div class="hero__range">
                 <span class="range-pill"><span data-i18n="high">High</span> <strong id="highTemp">--°</strong></span>
                 <span class="range-pill"><span data-i18n="low">Low</span> <strong id="lowTemp">--°</strong></span>
               </div>
-              <p class="hero__summary" id="summary" data-i18n="loadingSummary">Getting the latest conditions for you.</p>
-              <p class="hero__clothing" id="clothing"></p>
-              <p class="best-time" id="bestTime"></p>
+              <p class="hero__summary" id="summary" data-i18n="loadingSummary" aria-live="polite">Getting the latest conditions for you.</p>
+              <p class="hero__clothing" id="clothing" aria-live="polite"></p>
+              <p class="best-time" id="bestTime" aria-live="polite"></p>
               <p class="nowcast" id="nowcast" aria-live="polite"></p>
             </div>
 
@@ -430,7 +430,7 @@
     <footer class="footer">
       <p><span data-i18n="footerData">Weather data by</span> <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a><span class="sep" aria-hidden="true"></span><span data-i18n="footerPlaces">Places by</span> <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">OpenStreetMap</a><span class="sep" aria-hidden="true"></span><span data-i18n="footerGeo">Reverse geocoding by</span> <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener noreferrer">BigDataCloud</a></p>
       <p data-i18n="footerBuilt">Built with HTML, CSS &amp; JavaScript.</p>
-      <p><button class="link-btn" id="privacyBtn" type="button">Privacy &amp; data</button> <span id="dataStatus" class="data-status"></span></p>
+      <p><button class="link-btn" id="privacyBtn" type="button">Privacy &amp; data</button> <span id="dataStatus" class="data-status" aria-live="polite"></span></p>
     </footer>
   </div>
 
