@@ -14,8 +14,8 @@
   <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0b1624">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="styles.css?v=17">
-  <link rel="stylesheet" href="weather.css?v=20">
+<link rel="stylesheet" href="styles.css?v=18">
+  <link rel="stylesheet" href="weather.css?v=21">
   <script src="i18n.js?v=17" defer></script>
   <script src="core.js?v=25" defer></script>
   <script src="app.js?v=18" defer></script>
@@ -409,20 +409,23 @@
             </div>
             <p class="insights__note" data-i18n="insightsNote">Weather and air quality can change from street to street. These nearby spots use their own coordinates.</p>
           </div>
-          <p class="insights__status" id="exactStatus">Tap Exact to load nearby spots.</p>
-          <div class="exact-grid" id="exactGrid"></div>
-
-          <div class="details__divider" aria-hidden="true"></div>
-
-          <div class="card__head">
-            <div>
-              <p class="eyebrow" data-i18n="placesEyebrow">05 · Places to go</p>
-              <h2 class="card__title" data-i18n="placesTitle">Open now and good to go</h2>
+          <div class="insights__cols">
+            <div class="insights__col">
+              <p class="insights__status" id="exactStatus">Tap Exact to load nearby spots.</p>
+              <div class="exact-grid" id="exactGrid"></div>
+            </div>
+            <div class="insights__col">
+              <div class="card__head">
+                <div>
+                  <p class="eyebrow" data-i18n="placesEyebrow">05 · Places to go</p>
+                  <h2 class="card__title" data-i18n="placesTitle">Open now and good to go</h2>
+                </div>
+              </div>
+              <p class="insights__status" id="placesStatus">Places load with the exact spots.</p>
+              <p class="places__summary" id="placesSummary"></p>
+              <ul class="places-list" id="placesList"></ul>
             </div>
           </div>
-          <p class="insights__status" id="placesStatus">Places load with the exact spots.</p>
-          <p class="places__summary" id="placesSummary"></p>
-          <ul class="places-list" id="placesList"></ul>
         </section>
       </div>
     </main>
