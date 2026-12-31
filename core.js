@@ -1338,7 +1338,7 @@
     el.exactGrid.innerHTML = spots.map(function (spot, i) {
       const aqi = spot.aqi != null ? aqiInfo(spot.aqi) : null;
       const label = spot.labelKey ? t(spot.labelKey) : (spot.label || "");
-      const leaveText = leave ? leaveTextFor(spot.travel, leave, state.weather.timezone) : "";
+      const leaveText = leave ? leaveTextFor(spot.travel, leave) : "";
       return '<article class="exact-spot">' +
         '<div class="exact-spot__head"><strong dir="auto">' + escapeHTML(spot.name) + '</strong><span dir="auto">' + escapeHTML(label) + (spot.distance > 0.2 ? " · " + nowrap(spot.distance.toFixed(1) + " km") : "") + '</span></div>' +
         '<div class="exact-spot__temp">' + nowrap(escapeHTML(tempText(spot.tempC))) + '</div>' +
@@ -1377,7 +1377,10 @@
     return leave;
   }
 
-  function leaveTextFor(travel, leave, zone) {
+  /* Rain and sunset times from Open-Meteo are local wall-clock times. The
+     plan keeps them in that wall-clock form (see parseLocal), so show the
+     clock in UTC to avoid adding the place's offset a second time. */
+  function leaveTextFor(travel, leave) {
     if (!travel || !leave || !leave.event || !Number.isFinite(leave.now)) return "";
     const event = t(leave.event === "rain" ? "eventRain" : "eventSunset");
     const walkMs = (travel.walk || 0) * 60000;
@@ -1385,7 +1388,7 @@
     if (depart <= leave.now) return t("leaveNow", { event: event });
     let clock;
     try {
-      clock = new Intl.DateTimeFormat(currentLocale(), { timeZone: zone || "UTC", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(depart));
+      clock = new Intl.DateTimeFormat(currentLocale(), { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(depart));
     } catch (error) {
       clock = new Date(depart).toISOString().slice(11, 16);
     }

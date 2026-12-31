@@ -417,11 +417,13 @@ expect(busChip.textContent.includes(msg("travelMin", { n: 15 })), true, "bus chi
 expect(text("placesSummary").includes(msg("travelEstimateNote")), true, "summary explains the ≈ mark");
 
 expect(document.querySelector("#exactGrid .exact-spot__when"), null, "no leave hint while it rains now");
-const rainText = await window.eval('leaveTextFor({ walk: 5 }, { event: "rain", time: Date.parse("2026-12-28T12:15:00Z"), now: Date.parse("2026-12-28T12:00:00Z") }, "Europe/London")');
+// Paris is passed as an extra argument to catch a double time-zone offset:
+// the hint must keep the local wall-clock time, not add the place offset.
+const rainText = await window.eval('leaveTextFor({ walk: 5 }, { event: "rain", time: Date.parse("2026-12-28T12:15:00Z"), now: Date.parse("2026-12-28T12:00:00Z") }, "Europe/Paris")');
 expect(rainText, msg("leaveBefore", { time: "12:10", event: msg("eventRain") }), "leave-by hint counts the walk back from the rain");
 const sunsetPlan = await window.eval('JSON.stringify(leavePlan({ current: { time: "2026-12-28T12:00" }, daily: { sunset: ["2026-12-28T15:55"] } }))');
 expect(JSON.parse(sunsetPlan).event, "sunset", "leave plan uses sunset when no rain is coming");
-const sunsetText = await window.eval('leaveTextFor({ walk: 20 }, leavePlan({ current: { time: "2026-12-28T12:00" }, daily: { sunset: ["2026-12-28T15:55"] } }), "Europe/London")');
+const sunsetText = await window.eval('leaveTextFor({ walk: 20 }, leavePlan({ current: { time: "2026-12-28T12:00" }, daily: { sunset: ["2026-12-28T15:55"] } }), "Europe/Paris")');
 expect(sunsetText, msg("leaveBefore", { time: "15:35", event: msg("eventSunset") }), "leave-by hint before sunset uses the walking time");
 expect(document.querySelectorAll("#exactGrid .exact-spot .travel-chip.is-estimate").length, 0, "spot cards show real times for all modes");
 
