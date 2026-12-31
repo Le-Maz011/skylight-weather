@@ -19,3 +19,7 @@ jobs:
         run: npm ci
       - name: Run syntax check and smoke tests
         run: npm test
+      - name: Install Chromium for the layout test
+        run: npx playwright install --with-deps chromium
+      - name: Run the layout test at desktop, tablet and phone widths
+        run: npm run test:layout
