@@ -21,6 +21,8 @@
   const AIR_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
   const REVERSE_URL = "https://api.bigdatacloud.net/data/reverse-geocode-client";
   const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+  const ROUTING_URL = "https://valhalla1.openstreetmap.de/sources_to_targets";
+  const ROUTING_COSTING = { walk: "pedestrian", bike: "bicycle", moto: "motorcycle", car: "auto", bus: "bus" };
 
   const STORAGE_PLACE = "skylight.place.v1";
   const STORAGE_UNIT = "skylight.unit.v1";
@@ -111,8 +113,10 @@
     if (node) node.textContent = text;
   }
 
+  // Numbers with units ("0.5 km", "12 km/h", "78%") must stay left to right
+  // even inside a right-to-left page.
   function nowrap(value) {
-    return '<span class="nowrap">' + value + '</span>';
+    return '<span class="nowrap" dir="ltr">' + value + '</span>';
   }
 
   function escapeHTML(value) {
@@ -218,6 +222,31 @@
       return time.slice(0, 13) === target;
     });
     return index < 0 ? 0 : index;
+  }
+
+  /* Rain right now: use the 15-minute slot closest to the current time when
+     Open-Meteo provides it, then fall back to the hourly chance. */
+  function rainNowInfo(weather, index) {
+    const cur = weather && weather.current ? weather.current : {};
+    let mm = 0;
+    if (isNum(cur.precipitation)) mm = cur.precipitation;
+    else if (isNum(cur.rain) || isNum(cur.showers)) mm = (isNum(cur.rain) ? cur.rain : 0) + (isNum(cur.showers) ? cur.showers : 0);
+    let prob = null;
+    const min = weather && weather.minutely_15;
+    if (min && Array.isArray(min.time) && min.precipitation_probability) {
+      const nowStr = String(cur.time || "");
+      let slot = -1;
+      for (let i = 0; i < min.time.length; i += 1) {
+        if (String(min.time[i]) <= nowStr) slot = i;
+        else break;
+      }
+      if (slot >= 0 && isNum(min.precipitation_probability[slot])) prob = min.precipitation_probability[slot];
+    }
+    if (prob == null && weather && weather.hourly && weather.hourly.precipitation_probability) {
+      const value = weather.hourly.precipitation_probability[index];
+      if (isNum(value)) prob = value;
+    }
+    return { prob: prob, mm: Math.max(0, mm), raining: mm > 0.02 };
   }
 
   function formatLocalClock(weather) {
@@ -465,7 +494,7 @@
     const humidity = current.relative_humidity_2m;
     const wind = current.wind_speed_10m;
     const gusts = current.wind_gusts_10m;
-    const rainNow = weather.hourly.precipitation_probability[index];
+    const rainNow = rainNowInfo(weather, index);
     const clouds = current.cloud_cover;
     const direction = windDirection(current.wind_direction_10m);
 
@@ -484,8 +513,8 @@
     }
     el.windSub.innerHTML = windSubHtml;
 
-    el.rainValue.innerHTML = nowrap(escapeHTML(isNum(rainNow) ? Math.round(rainNow) + "%" : "—"));
-    setText(el.rainSub, t("chanceThisHour"));
+    el.rainValue.innerHTML = nowrap(escapeHTML(isNum(rainNow.prob) ? Math.round(clamp(rainNow.prob, 0, 100)) + "%" : "—"));
+    setText(el.rainSub, rainNow.raining ? t("rainingNow") : t("chanceThisHour"));
 
     el.cloudValue.innerHTML = nowrap(escapeHTML(isNum(clouds) ? Math.round(clouds) + "%" : "—"));
     setText(el.cloudSub, isNum(clouds)
@@ -848,6 +877,119 @@
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
+  const TRAVEL_MODES = [
+    { key: "walk", label: "travelWalk" },
+    { key: "bike", label: "travelBike" },
+    { key: "moto", label: "travelMoto" },
+    { key: "car", label: "travelCar" },
+    { key: "bus", label: "travelBus" }
+  ];
+
+  const TRAVEL_SPEEDS = {
+    normal: { walk: 4.8, bike: 15, moto: 30, car: 24, bus: 18 },
+    rain: { walk: 4.2, bike: 12, moto: 25, car: 20, bus: 15 },
+    snow: { walk: 3.2, bike: 8, moto: 16, car: 14, bus: 12 }
+  };
+
+  // Fallback travel time in minutes for a straight-line distance. The
+  // distance is stretched to allow for streets, and each mode has a typical
+  // city speed that gets slower in rain or snow.
+  function travelTimes(distKm, condition) {
+    const routeKm = Math.max(0, distKm) * 1.3;
+    const speeds = TRAVEL_SPEEDS[condition] || TRAVEL_SPEEDS.normal;
+    const busWait = condition === "snow" ? 6 : (condition === "rain" ? 5 : 4);
+    const times = {};
+    Object.keys(speeds).forEach(function (mode) {
+      const extra = mode === "bus" ? busWait : 0;
+      times[mode] = Math.max(1, Math.round((routeKm / speeds[mode]) * 60 + extra));
+    });
+    return times;
+  }
+
+  // Make a routed time slower in rain or snow, and add a short bus wait.
+  function weatherAdjusted(minutes, mode, condition) {
+    const speeds = TRAVEL_SPEEDS[condition] || TRAVEL_SPEEDS.normal;
+    const factor = speeds[mode] / TRAVEL_SPEEDS.normal[mode];
+    const wait = mode === "bus" ? (condition === "snow" ? 6 : (condition === "rain" ? 5 : 4)) : 0;
+    return Math.max(1, Math.round(minutes * factor + wait));
+  }
+
+  /* Real road times (seconds) from the FOSSGIS Valhalla server, one request
+     per mode for all places. Returns null for a mode or place it cannot route. */
+  async function routingTimes(center, places) {
+    if (!center || !places || !places.length) return null;
+    const jobs = Object.keys(ROUTING_COSTING).map(async function (mode) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(function () { controller.abort(); }, 8000);
+      try {
+        const res = await fetch(ROUTING_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            sources: [{ lat: center.latitude, lon: center.longitude }],
+            targets: places.map(function (p) { return { lat: p.lat, lon: p.lon }; }),
+            costing: ROUTING_COSTING[mode],
+            units: "kilometers"
+          })
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const row = data && Array.isArray(data.sources_to_targets) ? data.sources_to_targets[0] : null;
+        if (!Array.isArray(row)) return null;
+        return { mode: mode, times: row.map(function (cell) { return cell && isNum(cell.time) && cell.time >= 0 ? cell.time : null; }) };
+      } catch (error) {
+        return null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    });
+    const results = (await Promise.all(jobs)).filter(Boolean);
+    if (!results.length) return null;
+    const routes = {};
+    results.forEach(function (item) { routes[item.mode] = item.times; });
+    return routes;
+  }
+
+  function travelChipsHtml(travel) {
+    return TRAVEL_MODES.map(function (m) {
+      const minutesLabel = t("travelMin", { n: travel[m.key] });
+      const label = t(m.label);
+      return '<span class="travel-chip" title="' + escapeHTML(label + ": " + minutesLabel) + '" aria-label="' + escapeHTML(label + ": " + minutesLabel) + '">' +
+        travelIcon(m.key) + '<span class="nowrap">' + escapeHTML(minutesLabel) + '</span></span>';
+    }).join("");
+  }
+
+  /* Put real road times on a list of places and keep estimates for modes
+     that the routing service could not answer. */
+  function applyRoutedTimes(targets, routes, condition) {
+    if (!routes) return;
+    targets.forEach(function (p, i) {
+      const next = {};
+      let changed = false;
+      Object.keys(p.travel).forEach(function (mode) {
+        const list = routes[mode];
+        const secs = list ? list[i] : null;
+        if (isNum(secs) && secs > 0) {
+          next[mode] = weatherAdjusted(Math.round(secs / 60), mode, condition);
+          changed = true;
+        } else {
+          next[mode] = p.travel[mode];
+        }
+      });
+      if (changed) p.travel = next;
+    });
+  }
+
+  function travelIcon(mode) {
+    const open = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+    if (mode === "walk") return open + '<circle cx="13" cy="4" r="2"/><path d="M11 21l1.6-5.5-2.1-2.5.9-4.5 3.1 1.4 2 3.1"/><path d="M12.6 15.5 15 21"/></svg>';
+    if (mode === "bike") return open + '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-8 2 5h5l-2-5"/><path d="M10 9h3"/></svg>';
+    if (mode === "moto") return open + '<circle cx="5.5" cy="17" r="2.7"/><circle cx="18.5" cy="17" r="2.7"/><path d="M5.5 17l4.5-5h5l3.5 5"/><path d="M9 12l1-4h4l2 4"/></svg>';
+    if (mode === "car") return open + '<path d="M3 15h18v-3l-2-4H8L5 12H3z"/><circle cx="7" cy="16.5" r="1.6"/><circle cx="17" cy="16.5" r="1.6"/></svg>';
+    return open + '<rect x="4" y="4" width="16" height="14" rx="2.5"/><path d="M4 11h16M8 18v2M16 18v2"/><circle cx="8" cy="14.5" r=".8"/><circle cx="16" cy="14.5" r=".8"/></svg>';
+  }
+
   function renderAirGuide() {
     if (!el.airGuide) return;
     const air = state.air;
@@ -917,11 +1059,11 @@
 
     const center = state.place;
     const points = [
-      { key: "centre", label: t("cityCentre"), lat: center.latitude, lon: center.longitude },
-      { key: "north", label: t("north"), lat: center.latitude + 0.05, lon: center.longitude },
-      { key: "south", label: t("south"), lat: center.latitude - 0.05, lon: center.longitude },
-      { key: "east", label: t("east"), lat: center.latitude, lon: center.longitude + 0.065 },
-      { key: "west", label: t("west"), lat: center.latitude, lon: center.longitude - 0.065 }
+      { key: "centre", labelKey: "cityCentre", label: t("cityCentre"), lat: center.latitude, lon: center.longitude },
+      { key: "north", labelKey: "north", label: t("north"), lat: center.latitude + 0.05, lon: center.longitude },
+      { key: "south", labelKey: "south", label: t("south"), lat: center.latitude - 0.05, lon: center.longitude },
+      { key: "east", labelKey: "east", label: t("east"), lat: center.latitude, lon: center.longitude + 0.065 },
+      { key: "west", labelKey: "west", label: t("west"), lat: center.latitude, lon: center.longitude - 0.065 }
     ];
 
     try {
@@ -960,9 +1102,11 @@
         const district = rev.locality || rev.city || rev.principalSubdivision || p.label;
         const name = district && district !== center.name ? district : p.label;
         const info = weatherInfo(w.weather_code, w.is_day !== 0);
+        const distance = haversineKm(center.latitude, center.longitude, p.lat, p.lon);
         return {
           name: name,
           label: p.label,
+          labelKey: p.labelKey,
           lat: p.lat,
           lon: p.lon,
           tempC: w.temperature_2m,
@@ -975,14 +1119,29 @@
           clouds: w.cloud_cover,
           aqi: a && isNum(a.us_aqi) ? Math.round(a.us_aqi) : null,
           pm25: a && isNum(a.pm2_5) ? a.pm2_5 : null,
-          distance: haversineKm(center.latitude, center.longitude, p.lat, p.lon)
+          distance: distance
         };
+      });
+
+      const wCur = state.weather && state.weather.current ? state.weather.current : {};
+      const wInfo = weatherInfo(wCur.weather_code, wCur.is_day !== 0);
+      const spotCondition = wInfo.sky === "snow" ? "snow" : (wInfo.sky === "rain" || wInfo.sky === "storm") ? "rain" : "normal";
+      spots.forEach(function (spot) {
+        spot.travel = travelTimes(spot.distance, spotCondition);
       });
 
       state.exactSpots = spots;
       state.exactStatus = "ready";
       renderExactSpots(spots);
       fetchPlaces(center, spots);
+
+      // Real road times from the selected location to each spot.
+      const spotsRef = spots;
+      routingTimes(center, spots).then(function (routes) {
+        if (!routes || state.exactSpots !== spotsRef) return;
+        applyRoutedTimes(spotsRef, routes, spotCondition);
+        if (state.exactSpots === spotsRef) renderExactSpots(spotsRef);
+      });
     } catch (error) {
       state.exactStatus = "error";
       if (el.exactStatus) el.exactStatus.textContent = t("spotsError");
@@ -999,16 +1158,19 @@
     if (el.exactStatus) el.exactStatus.textContent = t("spotsCount", { n: spots.length });
     el.exactGrid.innerHTML = spots.map(function (spot) {
       const aqi = spot.aqi != null ? aqiInfo(spot.aqi) : null;
+      const label = spot.labelKey ? t(spot.labelKey) : (spot.label || "");
       return '<article class="exact-spot">' +
-        '<div class="exact-spot__head"><strong dir="auto">' + escapeHTML(spot.name) + '</strong><span dir="auto">' + escapeHTML(spot.label) + (spot.distance > 0.2 ? " · " + nowrap(spot.distance.toFixed(1) + " km") : "") + '</span></div>' +
+        '<div class="exact-spot__head"><strong dir="auto">' + escapeHTML(spot.name) + '</strong><span dir="auto">' + escapeHTML(label) + (spot.distance > 0.2 ? " · " + nowrap(spot.distance.toFixed(1) + " km") : "") + '</span></div>' +
         '<div class="exact-spot__temp">' + nowrap(escapeHTML(tempText(spot.tempC))) + '</div>' +
-        '<p class="exact-spot__cond">' + weatherIcon(spot.code, spot.isDay, 20) + escapeHTML(spot.info.label) + '</p>' +
+        '<p class="exact-spot__cond">' + weatherIcon(spot.code, spot.isDay, 20) + escapeHTML(weatherInfo(spot.code, spot.isDay).label) + '</p>' +
         '<div class="exact-spot__meta">' +
         '<span>' + escapeHTML(t("feelsInline", { v: "__TEMP_VALUE__" })).replace("__TEMP_VALUE__", nowrap(escapeHTML(tempText(spot.feelsC)))) + '</span>' +
         '<span>' + escapeHTML(t("humidityInline", { v: "__HUMIDITY_VALUE__" })).replace("__HUMIDITY_VALUE__", nowrap(escapeHTML(isNum(spot.humidity) ? Math.round(spot.humidity) + "%" : "—"))) + '</span>' +
         '<span>' + escapeHTML(t("windInline", { v: "__WIND_VALUE__" })).replace("__WIND_VALUE__", nowrap(escapeHTML(windSpeedText(spot.wind)))) + '</span>' +
         (spot.aqi != null ? '<span class="exact-spot__aqi" style="color:' + aqi.color + '">AQI ' + spot.aqi + ' · ' + escapeHTML(aqi.label) + '</span>' : '') +
-        '</div></article>';
+        '</div>' +
+        '<div class="exact-spot__travel">' + travelChipsHtml(spot.travel || travelTimes(spot.distance, "normal")) + '</div>' +
+        '</article>';
     }).join("");
   }
 
@@ -1089,11 +1251,12 @@
     if (!el.placesList) return;
     state.placesStatus = "loading";
     if (el.placesStatus) el.placesStatus.textContent = t("loadingPlaces");
+    const radius = 1500;
     const query = '[out:json][timeout:15];(' +
-      'node["amenity"~"cafe|restaurant|fast_food|library|museum|community_centre"](around:1600,' + center.latitude + ',' + center.longitude + ');' +
-      'node["leisure"~"park|garden|playground"](around:1600,' + center.latitude + ',' + center.longitude + ');' +
-      'node["tourism"~"museum|attraction|viewpoint|gallery"](around:1600,' + center.latitude + ',' + center.longitude + ');' +
-      ');out body 60;';
+      'node["amenity"~"cafe|restaurant|fast_food|library|museum|community_centre"](around:' + radius + ',' + center.latitude + ',' + center.longitude + ');' +
+      'node["leisure"~"park|garden|playground"](around:' + radius + ',' + center.latitude + ',' + center.longitude + ');' +
+      'node["tourism"~"museum|attraction|viewpoint|gallery"](around:' + radius + ',' + center.latitude + ',' + center.longitude + ');' +
+      ');out body 80;';
 
     try {
       const url = OVERPASS_URL + "?data=" + encodeURIComponent(query);
@@ -1108,6 +1271,7 @@
       const currentCode = weather && weather.current ? weather.current.weather_code : 0;
       const info = weatherInfo(currentCode, weather && weather.current ? weather.current.is_day : 1);
       const rainy = info.sky === "rain" || info.sky === "storm" || info.sky === "snow" || info.sky === "fog";
+      const condition = info.sky === "snow" ? "snow" : (info.sky === "rain" || info.sky === "storm") ? "rain" : "normal";
       const outdoorOk = !rainy && (aqi == null || aqi <= 100);
       const hour = weather && weather.current ? Number(String(weather.current.time).slice(11, 13)) : new Date().getHours();
       const night = hour >= 20 || hour < 6;
@@ -1132,20 +1296,18 @@
 
       const places = elements.map(function (elmt) {
         const tags = elmt.tags || {};
-        const name = tags.name || tags["name:en"];
+        const nameTags = {};
+        Object.keys(tags).forEach(function (key) {
+          if (key === "name") nameTags.name = tags[key];
+          else if (key.indexOf("name:") === 0) nameTags[key.slice(5)] = tags[key];
+        });
+        const name = nameTags[currentLanguage] || nameTags.name || nameTags.en;
         if (!name) return null;
         const type = typeOf(tags);
         const outdoor = isOutdoor(type);
         const dist = haversineKm(center.latitude, center.longitude, elmt.lat, elmt.lon);
         const open = isOpenNow(tags, weather ? weather.timezone : "UTC");
-        let score = 0;
-        if (outdoorOk && outdoor) score += 4;
-        if (!outdoorOk && !outdoor) score += 4;
-        if (outdoorOk && !outdoor) score += 1;
-        if (night && (type === "typeRestaurant" || type === "typeCafe")) score += 2;
-        if (open === true) score += 3;
-        if (open === false) score -= 2;
-        return { name: name, type: type, outdoor: outdoor, dist: dist, open: open, hours: tags.opening_hours || "", score: score };
+        return { name: name, names: nameTags, type: type, outdoor: outdoor, dist: dist, lat: elmt.lat, lon: elmt.lon, open: open, hours: tags.opening_hours || "", score: 0 };
       }).filter(Boolean);
 
       // dedupe by name+type
@@ -1157,15 +1319,56 @@
         return true;
       });
 
-      unique.sort(function (a, b) {
+      // Only places that are open (or have no listed hours) and fit the
+      // weather, time and air quality can be recommended.
+      const airTooPoor = aqi != null && aqi > 200;
+      const candidates = airTooPoor ? [] : unique.filter(function (p) {
+        if (p.open === false) return false;
+        if (p.outdoor && (night || !outdoorOk)) return false;
+        return true;
+      });
+
+      candidates.forEach(function (p) {
+        let score = 0;
+        if (p.open === true) score += 3;
+        if (p.dist <= 0.5) score += 2;
+        else if (p.dist <= 1) score += 1;
+        if (!p.outdoor && (night || rainy || (aqi != null && aqi > 100))) score += 2;
+        if (p.outdoor && outdoorOk && !night) score += 2;
+        p.score = score;
+      });
+
+      candidates.sort(function (a, b) {
         if (b.score !== a.score) return b.score - a.score;
         return a.dist - b.dist;
       });
 
-      state.places = unique.slice(0, 8);
+      // Show either 3 to 10 recommendations, or none.
+      const tooFew = candidates.length < 3;
+      const selected = tooFew ? [] : candidates.slice(0, 10);
+      selected.forEach(function (p) {
+        p.travel = travelTimes(p.dist, condition);
+      });
+
+      state.places = selected;
       state.placesStatus = "ready";
-      state.placesCtx = { outdoorOk: outdoorOk, rainy: rainy, night: night, aqi: aqi };
+      state.placesCtx = {
+        outdoorOk: outdoorOk,
+        rainy: rainy,
+        night: night,
+        aqi: aqi,
+        condition: condition,
+        reason: airTooPoor ? "air" : (tooFew ? "few" : "")
+      };
       renderPlaces(state.places, state.placesCtx);
+
+      // Replace the distance estimates with real road times when routing works.
+      const placesRef = selected;
+      routingTimes(center, selected).then(function (routes) {
+        if (!routes || state.places !== placesRef) return;
+        applyRoutedTimes(placesRef, routes, condition);
+        if (state.places === placesRef) renderPlaces(placesRef, state.placesCtx);
+      });
     } catch (error) {
       state.placesStatus = "error";
       if (el.placesStatus) el.placesStatus.textContent = t("placesTryLater");
@@ -1175,30 +1378,51 @@
 
   function renderPlaces(places, ctx) {
     if (!el.placesList) return;
+    ctx = ctx || {};
+    if (ctx.reason) {
+      if (el.placesStatus) el.placesStatus.textContent = ctx.reason === "air" ? t("placesNoAir") : t("placesNoFew");
+      if (el.placesSummary) el.placesSummary.textContent = "";
+      el.placesList.innerHTML = "";
+      return;
+    }
     if (!places || !places.length) {
       if (el.placesStatus) el.placesStatus.textContent = t("noPlaces");
       if (el.placesSummary) el.placesSummary.textContent = "";
+      el.placesList.innerHTML = "";
       return;
     }
     if (el.placesStatus) el.placesStatus.textContent = t("placesCount", { n: places.length });
     const outdoorText = ctx.outdoorOk ? t("placesOutdoorGood") : t("placesIndoorBetter");
-    const word = ctx.aqi <= 50 ? t("aqiGoodWord") : ctx.aqi <= 100 ? t("aqiModerateWord") : t("aqiPoorWord");
+    const word = ctx.aqi != null ? (ctx.aqi <= 50 ? t("aqiGoodWord") : ctx.aqi <= 100 ? t("aqiModerateWord") : t("aqiPoorWord")) : "";
     const aqiText = ctx.aqi != null ? t("placesAqi", { word: word }) : "";
-    if (el.placesSummary) el.placesSummary.textContent = outdoorText + aqiText + (ctx.night ? t("placesNight") : "");
+    const condition = ctx.condition || "normal";
+    const travelWeather = condition === "rain" ? t("travelRainNote") : (condition === "snow" ? t("travelSnowNote") : "");
+    if (el.placesSummary) {
+      el.placesSummary.textContent = outdoorText + aqiText + (ctx.night ? t("placesNight") : "") + " " + t("travelNote") + travelWeather;
+    }
 
     el.placesList.innerHTML = places.map(function (p) {
       const openKnown = p.open === true || p.open === false;
       const openText = p.open === true ? t("openNow") : (p.open === false ? t("closedNow") : "");
       const openClass = p.open === true ? "is-open" : "is-closed";
       const hours = p.hours ? escapeHTML(p.hours) : "";
-      const side = (openKnown || hours)
+      const unknownHours = !openKnown && !hours && !p.outdoor ? t("hoursUnknown") : "";
+      const side = (openKnown || hours || unknownHours)
         ? '<div class="place-item__side">' +
             (openKnown ? '<span class="place-item__open ' + openClass + '">' + openText + '</span>' : '') +
-            (hours ? '<span class="place-item__hours">' + hours + '</span>' : '') +
+            (hours ? '<span class="place-item__hours"><bdi dir="auto">' + hours + '</bdi></span>' : '') +
+            (unknownHours ? '<span class="place-item__hours">' + escapeHTML(unknownHours) + '</span>' : '') +
           '</div>'
         : '';
+      const travel = p.travel || travelTimes(p.dist, condition);
+      const placeName = (p.names && (p.names[currentLanguage] || p.names.name || p.names.en)) || p.name;
+      const chips = travelChipsHtml(travel);
       return '<li class="place-item">' +
-        '<div class="place-item__main"><strong dir="auto">' + escapeHTML(p.name) + '</strong><span dir="auto">' + escapeHTML(t(p.type)) + ' · ' + p.dist.toFixed(1) + ' km</span></div>' +
+        '<div class="place-item__main">' +
+          '<strong dir="auto">' + escapeHTML(placeName) + '</strong>' +
+          '<span dir="auto">' + escapeHTML(t(p.type)) + ' · ' + nowrap(p.dist.toFixed(1) + ' km') + '</span>' +
+          '<div class="place-item__travel">' + chips + '</div>' +
+        '</div>' +
         side + '</li>';
     }).join("");
   }

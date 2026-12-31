@@ -33,7 +33,15 @@ const forecast = {
     wind_speed_10m: 12.4,
     wind_direction_10m: 225,
     wind_gusts_10m: 22.3,
-    visibility: 16000
+    visibility: 16000,
+    precipitation: 0.3,
+    rain: 0.3,
+    showers: 0
+  },
+  minutely_15: {
+    time: ["2026-12-28T11:45", "2026-12-28T12:00", "2026-12-28T12:15", "2026-12-28T12:30"],
+    precipitation_probability: [10, 70, 55, 30],
+    precipitation: [0, 0.3, 0.1, 0]
   },
   hourly: {
     time: hourlyTimes,
@@ -95,8 +103,14 @@ const astronomy = {
   }
 };
 
-function respond(url) {
+function respond(url, options) {
   if (url.startsWith("https://api.open-meteo.com/v1/forecast")) return forecast;
+  if (url === "https://valhalla1.openstreetmap.de/sources_to_targets") {
+    const body = JSON.parse((options && options.body) || "{}");
+    const time = body.costing === "pedestrian" ? 1200 : 600;
+    const row = body.targets.map(() => ({ time: time, distance: 1.5 }));
+    return { sources_to_targets: [row] };
+  }
   if (url.startsWith("https://air-quality-api.open-meteo.com/")) return airQuality;
   if (url.startsWith("https://archive-api.open-meteo.com/")) {
     return { daily: { time: ["2025-12-28"], temperature_2m_mean: [7.5] } };
@@ -104,6 +118,21 @@ function respond(url) {
   if (url.startsWith("https://aa.usno.navy.mil/api/")) {
     const key = url.includes("moon/phases") ? "moon/phases" : url.includes("eclipses") ? "eclipses/solar/year" : "seasons";
     return astronomy[key];
+  }
+  if (url.startsWith("https://api.rainviewer.com/public/weather-maps.json")) {
+    return {
+      host: "https://tilecache.rainviewer.com",
+      radar: {
+        past: [
+          { time: 1798661000, path: "/v2/radar/test-old" },
+          { time: 1798662000, path: "/v2/radar/test" }
+        ],
+        nowcast: []
+      }
+    };
+  }
+  if (url.startsWith("https://api.bigdatacloud.net/data/reverse-geocode-client")) {
+    return { city: "London", locality: "London", countryName: "United Kingdom", principalSubdivision: "England", countryCode: "GB" };
   }
   throw new Error("Unexpected request in smoke test: " + url);
 }
@@ -116,9 +145,9 @@ const dom = new JSDOM(html, { url: "http://localhost:3000/", runScripts: "danger
 const { window } = dom;
 const { document } = window;
 
-window.fetch = async (url) => {
+window.fetch = async (url, options) => {
   try {
-    return { ok: true, status: 200, json: async () => respond(String(url)) };
+    return { ok: true, status: 200, json: async () => respond(String(url), options) };
   } catch (error) {
     return { ok: false, status: 404, json: async () => { throw error; } };
   }
@@ -172,7 +201,8 @@ expect(text("lowTemp"), "4°", "daily low");
 expect(text("humidityValue"), "78%", "humidity");
 expect(text("windValue"), "12 km/h", "wind speed");
 expect(/SW/.test(text("windSub")) && text("windSub").includes("22 km/h"), true, "wind direction and gusts");
-expect(text("rainValue"), "40%", "rain chance this hour");
+expect(text("rainValue"), "70%", "rain chance uses the 15-minute data");
+expect(text("rainSub"), msg("rainingNow"), "rain card says it is raining now");
 expect(text("cloudValue"), "85%", "cloud cover");
 expect(text("uvValue"), "2", "UV index");
 expect(text("pressureValue"), "1018", "pressure");
@@ -205,9 +235,13 @@ const clock = document.getElementById("localClock").textContent;
 expect(/^\d{2}:\d{2}:\d{2}$/.test(clock), true, "big clock uses 24-hour format");
 expect(/(am|pm)/i.test(text("localTime")), true, "small clock uses 12-hour AM/PM format");
 
-const radarSrc = document.getElementById("radarFrame").getAttribute("src");
-expect(radarSrc.startsWith("https://www.rainviewer.com/map.html?loc=51.5072,-0.1276"), true, "radar iframe points at the city");
-expect(document.getElementById("radarLink").getAttribute("href"), radarSrc, "radar full-screen link matches the iframe");
+await waitFor(() => document.querySelector("#radarTiles .radar__tile--radar"), "radar map tiles");
+const radarBase = document.querySelector("#radarTiles .radar__tile");
+expect(radarBase.getAttribute("src").startsWith("https://tile.openstreetmap.org/8/"), true, "radar base map uses local OpenStreetMap tiles");
+const radarOverlay = document.querySelector("#radarTiles .radar__tile--radar").getAttribute("src");
+expect(radarOverlay.startsWith("https://tilecache.rainviewer.com/v2/radar/test/256/7/"), true, "radar overlay uses the latest RainViewer frame");
+expect(text("radarLabel"), "London", "radar map labels the city");
+expect(document.getElementById("radarLink").tagName, "BUTTON", "full-screen control is a button");
 
 /* ---------------------------------------------------------------------------
    Checks: unit toggles re-render the page
@@ -290,6 +324,15 @@ astronomy["eclipses/solar/year"].eclipses_in_year = [{ year: 2027, month: 2, day
 document.getElementById("refreshBtn").click();
 await waitFor(() => text("astroEvents").includes(msg("astroEvent")) && text("astroEvents").includes(msg("eclipseOther")), "fallback names for unknown astronomy values");
 expect(text("astroEvents").includes("Brand New Event") || text("astroEvents").includes("Unusual Solar Event"), false, "unknown astronomy values do not show raw English");
+
+/* Routing times replace the distance estimate when the service answers */
+const routed = await window.eval('routingTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
+expect(routed.walk[0], 1200, "walking route time comes from the routing API");
+expect(routed.car[1], 600, "car route time comes from the routing API");
+expect(routed.bus[0], 600, "bus route time comes from the routing API");
+expect(window.eval('weatherAdjusted(10, "walk", "normal")'), 10, "normal weather keeps the route time");
+expect(window.eval('weatherAdjusted(10, "walk", "snow")'), 7, "snow slows the walking route time");
+expect(window.eval('weatherAdjusted(10, "bus", "normal")'), 14, "bus time adds a short wait");
 
 window.close();
 console.log("\n" + checks + " smoke checks passed.");

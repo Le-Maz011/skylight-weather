@@ -14,11 +14,11 @@
   <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0b1624">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="weather.css">
-  <script src="i18n.js" defer></script>
-  <script src="core.js" defer></script>
-  <script src="app.js" defer></script>
+<link rel="stylesheet" href="styles.css?v=15">
+  <link rel="stylesheet" href="weather.css?v=19">
+  <script src="i18n.js?v=15" defer></script>
+  <script src="core.js?v=19" defer></script>
+  <script src="app.js?v=15" defer></script>
 </head>
 <body data-theme="clear-night">
   <div class="stars" aria-hidden="true"></div>
@@ -116,7 +116,7 @@
               <div class="place__text">
                 <h1 id="placeName" dir="auto" data-i18n="loadingWeather">Loading weather</h1>
                 <p class="place__meta">
-                  <span class="place__country" id="placeCountry">—</span>
+                  <span class="place__country" id="placeCountry" dir="auto">—</span>
                   <span class="sep meta-sep" aria-hidden="true"></span>
                   <span class="place__when">
                     <span id="localDate">—</span>
@@ -271,10 +271,20 @@
                 <p class="eyebrow" data-i18n="radarEyebrow">Radar</p>
                 <h2 class="card__title" id="radarTitle" data-i18n="radarTitle">Precipitation radar</h2>
               </div>
-              <a class="btn-secondary" id="radarLink" href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer" aria-label="Open the full radar map in a new tab" data-i18n-aria="radarLinkAria" data-i18n="fullScreen">Full screen ↗</a>
+              <button class="btn-secondary" id="radarLink" type="button" aria-label="Show the radar map full screen" aria-pressed="false" data-i18n-aria="radarLinkAria" data-i18n="fullScreen">Full screen ↗</button>
             </div>
-            <iframe class="radar__frame" id="radarFrame" title="Precipitation radar for the selected city" data-i18n-title="radarFrameTitle" loading="lazy" src="about:blank"></iframe>
-            <p class="radar-note"><span data-i18n="radarNoteBefore">Live radar by</span> <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a><span data-i18n="radarNoteAfter">. Use the buttons inside the map to play, pause or change layers.</span></p>
+            <div class="radar__map" id="radarMap" role="img" aria-label="Precipitation radar for the selected city" data-i18n-aria="radarFrameTitle">
+              <div class="radar__tiles" id="radarTiles" aria-hidden="true"></div>
+              <div class="radar__marker" id="radarMarker"><span class="radar__label" id="radarLabel" dir="auto"></span><span class="radar__pin" aria-hidden="true"></span></div>
+              <div class="radar__controls">
+                <button class="radar__btn" id="radarPlay" type="button" aria-label="Pause radar" aria-pressed="false">⏸</button>
+                <button class="radar__btn" id="radarZoomIn" type="button" aria-label="Zoom in">+</button>
+                <button class="radar__btn" id="radarZoomOut" type="button" aria-label="Zoom out">−</button>
+              </div>
+              <div class="radar__time" id="radarTime"></div>
+              <a class="radar__attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" dir="ltr">© OpenStreetMap</a>
+            </div>
+            <p class="radar-note"><span data-i18n="radarNoteBefore">Live radar by</span> <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a><span data-i18n="radarNoteAfter">. Base map by OpenStreetMap. Use the buttons to play, pause or zoom.</span></p>
           </section>
 
           <section class="card forecast glass" aria-labelledby="dailyTitle">

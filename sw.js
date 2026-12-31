@@ -1,4 +1,4 @@
-const CACHE = 'skylight-v9';
+const CACHE = 'skylight-v19';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -34,7 +34,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   // API calls: network-first, fall back to cache
-  if (url.hostname.includes('open-meteo') || url.hostname.includes('usno.navy') || url.hostname.includes('bigdatacloud') || url.hostname.includes('overpass')) {
+  if (url.hostname.includes('open-meteo') || url.hostname.includes('usno.navy') || url.hostname.includes('bigdatacloud') || url.hostname.includes('overpass') || url.hostname.includes('rainviewer') || url.hostname.includes('komoot')) {
     event.respondWith(
       fetch(req).then((res) => {
         const copy = res.clone();
