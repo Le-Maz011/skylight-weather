@@ -1,21 +1,19 @@
 const CACHE = 'skylight-v26';
-const BASE = new URL('./', self.location);
-const asset = function (path) { return new URL(path, BASE).href; };
-const INDEX_URL = asset('index.html');
+const INDEX_URL = './index.html';
 const APP_SHELL = [
-  asset(''),
-  INDEX_URL,
-  asset('styles.css'),
-  asset('weather.css'),
-  asset('i18n.js'),
-  asset('core.js'),
-  asset('app.js'),
-  asset('manifest.json'),
-  asset('icon.svg'),
-  asset('fonts/Modam-Regular.ttf'),
-  asset('fonts/Modam-Medium.ttf'),
-  asset('fonts/Modam-SemiBold.ttf'),
-  asset('fonts/Modam-Bold.ttf')
+  './',
+  './index.html',
+  './styles.css',
+  './weather.css',
+  './i18n.js',
+  './core.js',
+  './app.js',
+  './manifest.json',
+  './icon.svg',
+  './fonts/Modam-Regular.ttf',
+  './fonts/Modam-Medium.ttf',
+  './fonts/Modam-SemiBold.ttf',
+  './fonts/Modam-Bold.ttf'
 ];
 
 self.addEventListener('install', (event) => {
