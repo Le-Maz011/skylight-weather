@@ -247,6 +247,7 @@ expect(text("pressureValue"), "1018", "pressure");
 expect(text("visValue"), "16", "visibility");
 expect(text("visUnit"), "km", "visibility unit");
 expect(text("aqiValue"), "42", "air quality");
+expect(text("nowcast"), "Rain likely in the next hour (70% chance).", "rain nowcast text");
 expect(text("aqiSub"), msg("aqiGood"), "air quality label");
 expect(text("pollenValue"), "40", "pollen total");
 expect(text("pollenSub").includes(msg("pollenGrass")) && text("pollenSub").includes("25"), true, "pollen top species and count");
@@ -585,6 +586,22 @@ const favorites = JSON.parse(favoriteRaw || "[]");
 expect(favorites.length, 1, "favorite cache test saves the city");
 expect(favorites[0].cached && favorites[0].cached.weather && favorites[0].cached.weather.current ? favorites[0].cached.weather.current.temperature_2m : null, 8.4, "favorite cache keeps forecast data");
 expect(favorites[0].cached && favorites[0].cached.air ? favorites[0].cached.air.us_aqi : null, 42, "favorite cache keeps air data");
+
+/* ---------------------------------------------------------------------------
+   Favorite cache updates after air quality loads
+   ------------------------------------------------------------------------ */
+window.localStorage.removeItem("skylight.favorites.v1");
+window.eval("state.air = null; saveFavorite();");
+const favoriteBeforeAir = JSON.parse(window.localStorage.getItem("skylight.favorites.v1") || "[]");
+expect(favoriteBeforeAir.length, 1, "favorite saved before air quality loads");
+expect(favoriteBeforeAir[0].cached && favoriteBeforeAir[0].cached.air ? favoriteBeforeAir[0].cached.air.us_aqi : null, null, "favorite saved before air has no air data");
+window.eval("fetchAirQuality(state.place, state.requestId);");
+await waitFor(() => {
+  const list = JSON.parse(window.localStorage.getItem("skylight.favorites.v1") || "[]");
+  return list.length === 1 && list[0].cached && !!list[0].cached.air;
+}, "favorite cache to update after air quality loads");
+const favoriteAfterAir = JSON.parse(window.localStorage.getItem("skylight.favorites.v1") || "[]");
+expect(favoriteAfterAir[0].cached.air.us_aqi, 42, "favorite cache updates after air quality loads");
 
 window.close();
 console.log("\n" + checks + " smoke checks passed.");
