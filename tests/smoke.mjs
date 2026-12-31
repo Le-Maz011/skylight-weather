@@ -499,6 +499,9 @@ expect(pageErrors.length, 0, "no page errors when the timetable service fails");
 
 const swCode = await read("sw.js");
 expect(!/open-meteo|rainviewer|valhalla|transitous|bigdatacloud|overpass/i.test(swCode), true, "service worker leaves weather and route data uncached");
+expect(/req\.mode === 'navigate'/.test(swCode), true, "service worker uses network-first navigation");
+expect(/caches\.match\(INDEX_URL\)/.test(swCode), true, "service worker falls back to the cached app shell");
+expect(swCode.includes("APP_SHELL") && swCode.includes("'./index.html'"), true, "service worker caches the app shell");
 
 /* ---------------------------------------------------------------------------
    Notification logic: severe weather creates one browser notification
