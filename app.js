@@ -1459,7 +1459,6 @@
 
     window.addEventListener("online", function () {
       updateOfflineAge();
-      if (el.offlineBanner) el.offlineBanner.hidden = true;
       if (state.weather && state.place) loadWeather(state.place);
     });
     window.addEventListener("offline", function () {
