@@ -1414,8 +1414,28 @@
     if (el.favBtn) el.favBtn.addEventListener("click", saveFavorite);
     if (el.notifyBtn) el.notifyBtn.addEventListener("click", toggleNotifications);
     if (el.installBtn) el.installBtn.addEventListener("click", installApp);
-    if (el.privacyBtn) el.privacyBtn.addEventListener("click", function () { if (el.privacyModal) el.privacyModal.hidden = false; });
-    if (el.privacyClose) el.privacyClose.addEventListener("click", function () { if (el.privacyModal) el.privacyModal.hidden = true; });
+    if (el.privacyBtn) el.privacyBtn.addEventListener("click", openPrivacyModal);
+    if (el.privacyClose) el.privacyClose.addEventListener("click", closePrivacyModal);
+    if (el.privacyModal) el.privacyModal.addEventListener("click", function (event) {
+      if (event.target === el.privacyModal) closePrivacyModal();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (!el.privacyModal || el.privacyModal.hidden) return;
+      if (event.key === "Escape") { closePrivacyModal(); return; }
+      if (event.key !== "Tab") return;
+      const panel = el.privacyModal.querySelector(".modal__panel");
+      const focusable = panel ? Array.from(panel.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(function (node) {
+        return !node.hasAttribute("disabled") && node.offsetParent !== null;
+      }) : [];
+      if (!focusable.length) { event.preventDefault(); return; }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey) {
+        if (document.activeElement === first) { event.preventDefault(); last.focus(); }
+      } else {
+        if (document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    });
     el.refreshBtn.addEventListener("click", function () {
       if (state.weather) loadWeather(state.place);
       else loadWeather(state.failedPlace || DEFAULT_PLACE);
@@ -1719,6 +1739,24 @@
   }
 
   if (el.notifyBtn) el.notifyBtn.hidden = !('Notification' in window);
+
+  function openPrivacyModal() {
+    if (!el.privacyModal) return;
+    el.privacyModal.hidden = false;
+    el._previousFocus = document.activeElement;
+    const panel = el.privacyModal.querySelector('.modal__panel');
+    const focusable = panel ? Array.from(panel.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(function (node) {
+      return !node.hasAttribute('disabled') && node.offsetParent !== null;
+    }) : [];
+    if (focusable.length) focusable[0].focus();
+    else if (panel) panel.focus();
+  }
+
+  function closePrivacyModal() {
+    if (!el.privacyModal) return;
+    el.privacyModal.hidden = true;
+    if (el._previousFocus && typeof el._previousFocus.focus === 'function') el._previousFocus.focus();
+  }
 
   /* PWA service worker */
 if ('serviceWorker' in navigator) {

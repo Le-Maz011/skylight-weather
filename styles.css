@@ -626,3 +626,11 @@ html:lang(ko) {
 :is(html:lang(ar), html:lang(fa), html:lang(ur), html:lang(hi), html:lang(bn), html:lang(ja), html:lang(zh), html:lang(ko)) :is(.eyebrow, .stat__label, .metric__top, .legend__item, .sun__label, .aqi-forecast__title, .air-guide__title, .place__meta, .range-pill, .hero__condition, .sky-tag, .suggestions__label, .favorites__label, .refresh) {
   letter-spacing: .03em;
 }
+
+/* Privacy modal */
+.modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(8, 16, 32, .45); z-index: 1000; }
+.modal[hidden] { display: none; }
+.modal__panel { max-width: 34rem; width: 100%; padding: 1.4rem 1.5rem; border-radius: 16px; background: var(--paper, #fff); color: var(--ink, #111); box-shadow: 0 18px 48px rgba(0, 0, 0, .28); }
+.modal__panel:focus { outline: 2px solid var(--accent, #1d6b9e); outline-offset: 2px; }
+.modal__panel h2 { margin: 0 0 .6rem; }
+.modal__panel p { margin: .5rem 0; line-height: 1.5; }
