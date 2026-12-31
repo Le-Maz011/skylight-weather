@@ -104,6 +104,7 @@ const astronomy = {
 };
 
 const fetchCounts = { valhalla: 0, transit: 0 };
+let transitFault = null;
 
 function respond(url, options) {
   if (url.startsWith("https://api.open-meteo.com/v1/forecast")) return forecast;
@@ -116,7 +117,15 @@ function respond(url, options) {
   }
   if (url.startsWith("https://api.transitous.org/api/v1/plan")) {
     fetchCounts.transit += 1;
-    return { itineraries: [{ duration: 900, startTime: "2026-12-28T12:00:00Z", endTime: "2026-12-28T12:15:00Z" }] };
+    const now = Date.now();
+    const iso = (ms) => new Date(ms).toISOString();
+    if (transitFault === "long") {
+      return { itineraries: [{ duration: 8 * 3600, startTime: iso(now + 7 * 3600 * 1000), endTime: iso(now + 8 * 3600 * 1000) }] };
+    }
+    if (transitFault === "late") {
+      return { itineraries: [{ duration: 900, startTime: iso(now + 3 * 3600 * 1000), endTime: iso(now + 3 * 3600 * 1000 + 900 * 1000) }] };
+    }
+    return { itineraries: [{ duration: 900, startTime: iso(now + 2 * 60 * 1000), endTime: iso(now + 2 * 60 * 1000 + 900 * 1000) }] };
   }
   if (url.startsWith("https://overpass-api.de/")) {
     return {
@@ -161,10 +170,21 @@ const html = (await read("index.html")).replace(/<script\b[^>]*><\/script>/g, ""
 const dom = new JSDOM(html, { url: "http://localhost:3000/", runScripts: "dangerously", pretendToBeVisual: true });
 const { window } = dom;
 const { document } = window;
+const pageErrors = [];
+window.addEventListener("error", (event) => pageErrors.push(event.message || String(event.error)));
 
 window.fetch = async (url, options) => {
+  const target = String(url);
+  if (target.startsWith("https://api.transitous.org/") && transitFault === "http") {
+    fetchCounts.transit += 1;
+    return { ok: false, status: 429, json: async () => { throw new Error("rate limited"); } };
+  }
+  if (target.startsWith("https://api.transitous.org/") && transitFault === "network") {
+    fetchCounts.transit += 1;
+    throw new TypeError("Failed to fetch");
+  }
   try {
-    return { ok: true, status: 200, json: async () => respond(String(url), options) };
+    return { ok: true, status: 200, json: async () => respond(target, options) };
   } catch (error) {
     return { ok: false, status: 404, json: async () => { throw error; } };
   }
@@ -347,10 +367,10 @@ expect(text("astroEvents").includes("Brand New Event") || text("astroEvents").in
 const routed = await window.eval('routingTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
 expect(routed.walk[0], 1200, "walking route time comes from the routing API");
 expect(routed.car[1], 600, "car route time comes from the routing API");
-expect(routed.bus[0], 600, "bus route time comes from the routing API");
-expect(fetchCounts.valhalla, 5, "road times use one request per mode");
+expect(routed.bus, undefined, "road routing does not ask for a bus time");
+expect(fetchCounts.valhalla, 4, "road times use one request per mode");
 await window.eval('routingTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
-expect(fetchCounts.valhalla, 5, "a repeated road request uses the short cache");
+expect(fetchCounts.valhalla, 4, "a repeated road request uses the short cache");
 
 /* Real bus trips come from timetable data */
 const busList = await window.eval('transitTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
@@ -360,7 +380,8 @@ const transitAfter = fetchCounts.transit;
 await window.eval('transitTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
 expect(fetchCounts.transit, transitAfter, "a repeated bus request uses the short cache");
 expect(window.eval('transitAdjusted(900, "normal")'), 15, "normal weather keeps the bus trip time");
-expect(window.eval('transitAdjusted(900, "snow")'), 10, "snow slows the bus trip time");
+expect(window.eval('transitAdjusted(900, "rain")'), 18, "rain slows the bus trip time");
+expect(window.eval('transitAdjusted(900, "snow")'), 23, "snow slows the bus trip time");
 
 const chipsHtml = window.eval('travelChipsHtml({ walk: 5, bike: 3, moto: 3, car: 3, bus: 7 }, { walk: true, bike: true })');
 expect((chipsHtml.match(/is-estimate/g) || []).length, 3, "times without a route are marked as estimates");
@@ -369,8 +390,8 @@ expect(chipsHtml.includes("≈"), true, "estimate chips show the ≈ mark");
 const arrival = await window.eval('JSON.stringify(rainArrival({ current: { time: "2026-12-28T12:00", precipitation: 0 }, minutely_15: { time: ["2026-12-28T12:00", "2026-12-28T12:15", "2026-12-28T12:30"], precipitation: [0, 0.4, 0], precipitation_probability: [10, 80, 20] } }))');
 expect(arrival, JSON.stringify({ state: "soon", minutes: 15 }), "rain arrival reads the 15-minute data");
 expect(window.eval('weatherAdjusted(10, "walk", "normal")'), 10, "normal weather keeps the route time");
-expect(window.eval('weatherAdjusted(10, "walk", "snow")'), 7, "snow slows the walking route time");
-expect(window.eval('weatherAdjusted(10, "bus", "normal")'), 14, "bus time adds a short wait");
+expect(window.eval('weatherAdjusted(10, "walk", "rain")'), 11, "rain slows the walking route time");
+expect(window.eval('weatherAdjusted(10, "walk", "snow")'), 15, "snow slows the walking route time");
 
 /* Exact spots and places: reasons, real bus times, leave-by hint, Farsi order */
 langSelect.value = "en";
@@ -430,6 +451,49 @@ const lonBefore = window.eval("radar.center.lon");
 const keyEvent = new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true });
 document.getElementById("radarMap").dispatchEvent(keyEvent);
 expect(window.eval("radar.center.lon") > lonBefore, true, "arrow key moves the radar map");
+
+/* Long night bus trips (the first morning bus) are not used as trip times */
+transitFault = "long";
+const longTrip = await window.eval('transitTimes({ latitude: 52.52, longitude: 13.4 }, [{ lat: 52.53, lon: 13.41 }])');
+expect(longTrip, null, "a first-morning bus trip of many hours gives no bus time");
+transitFault = "late";
+const lateTrip = await window.eval('transitTimes({ latitude: 52.52, longitude: 13.4 }, [{ lat: 52.53, lon: 13.41 }])');
+expect(lateTrip, null, "a first bus more than an hour away gives no bus time");
+expect(window.eval('transitAdjusted(8 * 3600, "normal")'), null, "a long bus trip is not turned into chip minutes");
+const longChip = JSON.parse(window.eval('JSON.stringify((function () { var p = { travel: { walk: 5, bus: 7 }, travelRouted: {} }; applyTransitTimes([p], [8 * 3600], "normal"); return p; })())'));
+expect(longChip.travel.bus, 7, "a long bus trip leaves the ≈ estimate on the card");
+expect(longChip.travelRouted.bus === true, false, "a long bus trip is not marked as a real bus time");
+
+/* When the timetable service fails, bus times stay as ≈ estimates */
+transitFault = "http";
+const failedLimit = await window.eval('transitTimes({ latitude: 48.85, longitude: 2.35 }, [{ lat: 48.86, lon: 2.36 }, { lat: 48.87, lon: 2.37 }])');
+expect(failedLimit, null, "a rate-limited timetable request gives no bus time");
+transitFault = "network";
+const failedNet = await window.eval('transitTimes({ latitude: 48.85, longitude: 2.35 }, [{ lat: 48.86, lon: 2.36 }, { lat: 48.87, lon: 2.37 }])');
+expect(failedNet, null, "a failed timetable request gives no bus time");
+
+langSelect.value = "en";
+langSelect.dispatchEvent(new window.Event("change"));
+transitFault = "http";
+const transitBefore = fetchCounts.transit;
+await window.eval('loadWeather({ name: "Paris", country: "France", country_code: "FR", admin1: "Ile-de-France", latitude: 48.8566, longitude: 2.3522 })');
+await waitFor(() => text("placeName") === "Paris", "Paris weather to load");
+document.getElementById("exactBtn").click();
+await waitFor(
+  () => document.querySelectorAll("#exactGrid .exact-spot").length === 5 && document.querySelectorAll("#placesList .place-item").length === 4,
+  "spots and places to load while the timetable service is rate limited"
+);
+await waitFor(() => fetchCounts.transit >= transitBefore + 9, "all rate-limited timetable requests to finish");
+await sleep(100);
+const failedSpotBus = Array.from(document.querySelectorAll("#exactGrid .exact-spot")).map((card) => card.querySelectorAll(".travel-chip")[4]);
+const failedPlaceBus = Array.from(document.querySelectorAll("#placesList .place-item")).map((card) => card.querySelectorAll(".travel-chip")[4]);
+expect(failedSpotBus.length, 5, "spot cards still render when the timetable service fails");
+expect(failedSpotBus.every((chip) => chip.classList.contains("is-estimate") && chip.textContent.includes("≈")), true, "spot bus chips fall back to the ≈ estimate on a timetable error");
+expect(failedPlaceBus.every((chip) => chip.classList.contains("is-estimate") && chip.textContent.includes("≈")), true, "place bus chips fall back to the ≈ estimate on a timetable error");
+expect(document.querySelectorAll("#placesList .place-item .travel-chip.is-estimate").length, 4, "only the bus chips stay as estimates in the places list");
+expect(window.eval('state.exactStatus + "/" + state.placesStatus'), "ready/ready", "spots and places keep their ready state");
+expect(text("placesSummary").includes(msg("travelEstimateNote")), true, "summary still explains the ≈ mark");
+expect(pageErrors.length, 0, "no page errors when the timetable service fails");
 
 const swCode = await read("sw.js");
 expect(!/open-meteo|rainviewer|valhalla|transitous|bigdatacloud|overpass/i.test(swCode), true, "service worker leaves weather and route data uncached");

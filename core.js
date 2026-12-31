@@ -22,9 +22,9 @@
   const REVERSE_URL = "https://api.bigdatacloud.net/data/reverse-geocode-client";
   const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
   const ROUTING_URL = "https://valhalla1.openstreetmap.de/sources_to_targets";
-  const ROUTING_COSTING = { walk: "pedestrian", bike: "bicycle", moto: "motorcycle", car: "auto", bus: "bus" };
+  const ROUTING_COSTING = { walk: "pedestrian", bike: "bicycle", moto: "motorcycle", car: "auto" };
   const TRANSIT_URL = "https://api.transitous.org/api/v1/plan";
-  const ROUTING_TTL = 10 * 60 * 1000;
+  const CACHE_TTL = 10 * 60 * 1000;
   const routingCache = new Map();
   const transitCache = new Map();
 
@@ -943,42 +943,67 @@
     return times;
   }
 
-  // Make a routed time slower in rain or snow, and add a short bus wait.
+  // Make a routed road time longer in rain or snow.
   function weatherAdjusted(minutes, mode, condition) {
     const speeds = TRAVEL_SPEEDS[condition] || TRAVEL_SPEEDS.normal;
-    const factor = speeds[mode] / TRAVEL_SPEEDS.normal[mode];
-    const wait = mode === "bus" ? (condition === "snow" ? 6 : (condition === "rain" ? 5 : 4)) : 0;
-    return Math.max(1, Math.round(minutes * factor + wait));
+    const factor = TRAVEL_SPEEDS.normal[mode] / speeds[mode];
+    return Math.max(1, Math.round(minutes * factor));
   }
+
+  // At night Transitous can return the first morning bus as the next trip.
+  // A nearby trip over 2 hours, or a first bus more than 1 hour from now,
+  // is not useful, so the bus time stays as the ≈ estimate.
+  const TRANSIT_MAX_SECONDS = 120 * 60;
+  const TRANSIT_MAX_WAIT_MS = 60 * 60 * 1000;
 
   // Real bus times come from Transitous, which uses local timetable data.
   // The trip time includes the walk to the stop and the wait for the bus.
   function transitAdjusted(seconds, condition) {
+    if (!isNum(seconds) || seconds <= 0 || seconds > TRANSIT_MAX_SECONDS) return null;
     const speeds = TRAVEL_SPEEDS[condition] || TRAVEL_SPEEDS.normal;
-    const factor = speeds.bus / TRAVEL_SPEEDS.normal.bus;
+    const factor = TRAVEL_SPEEDS.normal.bus / speeds.bus;
     return Math.max(1, Math.round((seconds / 60) * factor));
   }
 
+  // Short keys and a 10-minute store for route and bus answers.
+  function pointKey(lat, lon) {
+    return Number(lat).toFixed(4) + "," + Number(lon).toFixed(4);
+  }
+
   function transitKey(center, place) {
-    return Number(center.latitude).toFixed(4) + "," + Number(center.longitude).toFixed(4) + "|" +
-      Number(place.lat).toFixed(4) + "," + Number(place.lon).toFixed(4);
+    return pointKey(center.latitude, center.longitude) + "|" + pointKey(place.lat, place.lon);
+  }
+
+  function cacheGet(map, key) {
+    const hit = map.get(key);
+    if (!hit) return null;
+    if (Date.now() - hit.at < CACHE_TTL) return hit.value;
+    map.delete(key);
+    return null;
+  }
+
+  function cachePut(map, key, value) {
+    const now = Date.now();
+    map.forEach(function (entry, entryKey) {
+      if (now - entry.at > CACHE_TTL) map.delete(entryKey);
+    });
+    map.set(key, { at: now, value: value });
   }
 
   // Transitous asks for gentle use. All bus requests share one queue with a
   // short gap, so the app never sends a burst that the server would refuse.
   const TRANSIT_GAP = 300;
-  let transitChain = Promise.resolve();
+  let transitQueue = Promise.resolve();
   let transitLastAt = 0;
 
   function transitSlot(task) {
-    const run = transitChain.then(function () {
-      const wait = Math.max(0, transitLastAt + TRANSIT_GAP - Date.now());
-      return new Promise(function (resolve) { window.setTimeout(resolve, wait); }).then(function () {
-        transitLastAt = Date.now();
-        return task();
-      });
+    const run = transitQueue.then(async function () {
+      const wait = transitLastAt + TRANSIT_GAP - Date.now();
+      if (wait > 0) await new Promise(function (resolve) { window.setTimeout(resolve, wait); });
+      transitLastAt = Date.now();
+      return task();
     });
-    transitChain = run.catch(function () {});
+    transitQueue = run.catch(function () {});
     return run;
   }
 
@@ -1000,6 +1025,11 @@
         const span = (Date.parse(first.endTime) - Date.parse(first.startTime)) / 1000;
         if (Number.isFinite(span) && span > 0) seconds = span;
       }
+      if (seconds == null || seconds > TRANSIT_MAX_SECONDS) return null;
+      if (first && first.startTime) {
+        const wait = Date.parse(first.startTime) - Date.now();
+        if (Number.isFinite(wait) && wait > TRANSIT_MAX_WAIT_MS) return null;
+      }
       return seconds;
     } catch (error) {
       return null;
@@ -1010,10 +1040,10 @@
 
   async function transitSeconds(center, place) {
     const key = transitKey(center, place);
-    const hit = transitCache.get(key);
-    if (hit && Date.now() - hit.at < ROUTING_TTL) return hit.seconds;
+    const hit = cacheGet(transitCache, key);
+    if (hit != null) return hit;
     const seconds = await transitSlot(function () { return transitFetch(center, place); });
-    if (seconds != null) transitCache.set(key, { at: Date.now(), seconds: seconds });
+    if (seconds != null) cachePut(transitCache, key, seconds);
     return seconds;
   }
 
@@ -1032,15 +1062,15 @@
   /* Real road times (seconds) from the FOSSGIS Valhalla server, one request
      per mode for all places. Returns null for a mode or place it cannot route. */
   function routingKey(center, places) {
-    return "valhalla|" + Number(center.latitude).toFixed(4) + "," + Number(center.longitude).toFixed(4) + "|" +
-      places.map(function (p) { return Number(p.lat).toFixed(4) + "," + Number(p.lon).toFixed(4); }).join(";");
+    return pointKey(center.latitude, center.longitude) + "|" +
+      places.map(function (p) { return pointKey(p.lat, p.lon); }).join(";");
   }
 
   async function routingTimes(center, places) {
     if (!center || !places || !places.length) return null;
     const key = routingKey(center, places);
-    const hit = routingCache.get(key);
-    if (hit && Date.now() - hit.at < ROUTING_TTL) return hit.routes;
+    const hit = cacheGet(routingCache, key);
+    if (hit) return hit;
     const jobs = Object.keys(ROUTING_COSTING).map(async function (mode) {
       const controller = new AbortController();
       const timer = window.setTimeout(function () { controller.abort(); }, 8000);
@@ -1071,11 +1101,7 @@
     if (!results.length) return null;
     const routes = {};
     results.forEach(function (item) { routes[item.mode] = item.times; });
-    const now = Date.now();
-    routingCache.forEach(function (entry, entryKey) {
-      if (now - entry.at > ROUTING_TTL) routingCache.delete(entryKey);
-    });
-    routingCache.set(key, { at: now, routes: routes });
+    cachePut(routingCache, key, routes);
     return routes;
   }
 
@@ -1098,8 +1124,8 @@
     targets.forEach(function (p, i) {
       p.travelRouted = p.travelRouted || {};
       Object.keys(p.travel).forEach(function (mode) {
-        // Bus trips come only from timetable data; the road bus costing is just a car time.
-        if (mode === "bus" || p.travelRouted[mode]) return;
+        // Bus trips come only from timetable data.
+        if (p.travelRouted[mode]) return;
         const list = routes[mode];
         const secs = list ? list[i] : null;
         // A zero time is valid when the place is the same point as the start.
@@ -1117,9 +1143,10 @@
     if (!list) return;
     targets.forEach(function (p, i) {
       const secs = list[i];
-      if (!isNum(secs) || secs <= 0) return;
+      const mins = transitAdjusted(secs, condition);
+      if (mins == null) return;
       p.travel = p.travel || {};
-      p.travel.bus = transitAdjusted(secs, condition);
+      p.travel.bus = mins;
       p.travelRouted = p.travelRouted || {};
       p.travelRouted.bus = true;
     });
@@ -1307,7 +1334,7 @@
     }
     if (el.exactStatus) el.exactStatus.textContent = t("spotsCount", { n: spots.length }) + " " + t("travelEstimateNote");
     let leave = null;
-    if (state.weather) leave = leavePlan(state.weather, spots.length);
+    if (state.weather) leave = leavePlan(state.weather);
     el.exactGrid.innerHTML = spots.map(function (spot, i) {
       const aqi = spot.aqi != null ? aqiInfo(spot.aqi) : null;
       const label = spot.labelKey ? t(spot.labelKey) : (spot.label || "");
@@ -1330,9 +1357,9 @@
 
   /* Best plan for a trip right now: beat the next rain if it comes within
      three hours, otherwise beat sunset. */
-  function leavePlan(weather, count) {
+  function leavePlan(weather) {
     const now = parseLocal(weather && weather.current ? weather.current.time : "");
-    const leave = { event: "", time: null, now: now, items: [] };
+    const leave = { event: "", time: null, now: now };
     if (!Number.isFinite(now)) return leave;
     const rain = rainArrival(weather);
     if (rain.state === "soon") {
