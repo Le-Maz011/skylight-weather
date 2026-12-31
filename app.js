@@ -1417,7 +1417,8 @@
     if (el.privacyBtn) el.privacyBtn.addEventListener("click", openPrivacyModal);
     if (el.privacyClose) el.privacyClose.addEventListener("click", closePrivacyModal);
     if (el.privacyModal) el.privacyModal.addEventListener("click", function (event) {
-      if (event.target === el.privacyModal) closePrivacyModal();
+      const panel = el.privacyModal.querySelector(".modal__panel");
+      if (!panel || !panel.contains(event.target)) closePrivacyModal();
     });
     document.addEventListener("keydown", function (event) {
       if (!el.privacyModal || el.privacyModal.hidden) return;
@@ -1425,7 +1426,7 @@
       if (event.key !== "Tab") return;
       const panel = el.privacyModal.querySelector(".modal__panel");
       const focusable = panel ? Array.from(panel.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(function (node) {
-        return !node.hasAttribute("disabled") && node.offsetParent !== null;
+        return !node.hasAttribute("disabled") && node.getClientRects().length > 0;
       }) : [];
       if (!focusable.length) { event.preventDefault(); return; }
       const first = focusable[0];
@@ -1746,7 +1747,7 @@
     el._previousFocus = document.activeElement;
     const panel = el.privacyModal.querySelector('.modal__panel');
     const focusable = panel ? Array.from(panel.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")).filter(function (node) {
-      return !node.hasAttribute('disabled') && node.offsetParent !== null;
+      return !node.hasAttribute('disabled') && node.getClientRects().length > 0;
     }) : [];
     if (focusable.length) focusable[0].focus();
     else if (panel) panel.focus();
