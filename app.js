@@ -8,6 +8,7 @@
    ========================================================================== */
 "use strict";
   const STORAGE_FAVORITES = "skylight.favorites.v1";
+  const STORAGE_LAST_WEATHER = "skylight.lastWeather.v1";
 
   /* Set the saved theme before first paint to avoid a flash. */
   document.documentElement.setAttribute("data-theme", state.prefs.theme === "light" ? "light" : "dark");
@@ -80,11 +81,15 @@
       if (el.placesList) el.placesList.innerHTML = "";
       if (el.placesSummary) el.placesSummary.textContent = "";
       storageSet(STORAGE_PLACE, JSON.stringify(target));
+      storageSet(STORAGE_LAST_WEATHER, JSON.stringify({ place: target, weather: data, air: state.air, airHourly: state.airHourly, astronomy: state.astronomy, history: state.history, savedAt: Date.now() }));
+      if (el.offlineBanner) el.offlineBanner.hidden = true;
       updateShareUrl(target);
 
       el.loadError.hidden = true;
       el.dashboard.hidden = false;
       renderWeather(data);
+      updateDataStatus();
+      maybeNotify(data, state.air);
       setRadarPlace(target);
       refreshTimer = window.setTimeout(function () { refreshSilently(); }, REFRESH_MS);
       fetchAirQuality(target, id);
@@ -92,7 +97,28 @@
       fetchHistory(target, id);
     } catch (error) {
       if (id !== state.requestId) return;
-      if (!state.weather) {
+      let cached = null;
+      try { cached = JSON.parse(storageGet(STORAGE_LAST_WEATHER) || "null"); } catch (e) { cached = null; }
+      if (cached && cached.weather && (!state.weather)) {
+        state.weather = cached.weather;
+        state.place = cached.place || target;
+        state.air = cached.air || null;
+        state.airHourly = cached.airHourly || null;
+        state.astronomy = cached.astronomy || null;
+        state.history = cached.history || null;
+        state.airStatus = state.air ? "ready" : "error";
+        state.astronomyStatus = state.astronomy ? "ready" : "error";
+        el.loadError.hidden = true;
+        el.dashboard.hidden = false;
+        renderWeather(state.weather);
+        renderMetrics();
+        renderAlerts(state.weather, state.air);
+        if (el.offlineBanner) {
+          el.offlineBanner.hidden = false;
+          if (el.offlineWhen) el.offlineWhen.textContent = new Date(cached.savedAt || Date.now()).toLocaleString();
+        }
+        showToast(t("toastRefreshFail"));
+      } else if (!state.weather) {
         el.dashboard.hidden = true;
         el.loadError.hidden = false;
       } else {
@@ -138,6 +164,8 @@
     renderMetrics();
     renderAlerts(state.weather, state.air);
     renderAqiForecast(state.airHourly);
+    updateDataStatus();
+    maybeNotify(state.weather, state.air);
   }
 
   /* ------------------------------------------------------------------------
@@ -1384,6 +1412,10 @@
     el.locateBtn.addEventListener("click", function () { locateUser({}); });
     if (el.exactBtn) el.exactBtn.addEventListener("click", openExactPanel);
     if (el.favBtn) el.favBtn.addEventListener("click", saveFavorite);
+    if (el.notifyBtn) el.notifyBtn.addEventListener("click", toggleNotifications);
+    if (el.installBtn) el.installBtn.addEventListener("click", installApp);
+    if (el.privacyBtn) el.privacyBtn.addEventListener("click", function () { if (el.privacyModal) el.privacyModal.hidden = false; });
+    if (el.privacyClose) el.privacyClose.addEventListener("click", function () { if (el.privacyModal) el.privacyModal.hidden = true; });
     el.refreshBtn.addEventListener("click", function () {
       if (state.weather) loadWeather(state.place);
       else loadWeather(state.failedPlace || DEFAULT_PLACE);
@@ -1406,6 +1438,9 @@
         if (state.chart) drawChart();
       });
     }
+
+    window.addEventListener("online", function () { if (el.offlineBanner) el.offlineBanner.hidden = true; });
+    window.addEventListener("offline", function () { if (el.offlineBanner) el.offlineBanner.hidden = false; if (el.offlineWhen) el.offlineWhen.textContent = "now"; });
 
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden && state.weather && state.weather.updatedFetchAt) {
@@ -1477,6 +1512,14 @@
     el.radarLink = $("radarLink");
     el.radarNow = $("radarNow");
     el.shareBtn = $("shareBtn");
+    el.installBtn = $("installBtn");
+    el.notifyBtn = $("notifyBtn");
+    el.offlineBanner = $("offlineBanner");
+    el.offlineWhen = $("offlineWhen");
+    el.privacyBtn = $("privacyBtn");
+    el.privacyModal = $("privacyModal");
+    el.privacyClose = $("privacyClose");
+    el.dataStatus = $("dataStatus");
     el.pollenValue = $("pollenValue");
     el.pollenSub = $("pollenSub");
     el.aqiDot = $("aqiDot");
@@ -1572,7 +1615,10 @@
     if (!list.length) { el.favorites.hidden = true; el.favorites.innerHTML = ""; return; }
     el.favorites.hidden = false;
     el.favorites.innerHTML = '<span class="favorites__label">' + escapeHTML(t("favoritesLabel")) + '</span>' + list.map(function (p, i) {
-      return '<button class="fav-chip" type="button" data-index="' + i + '">' + escapeHTML(p.name) + '</button>' +
+      const dist = (state.place && isNum(p.latitude) && isNum(p.longitude)) ? haversineKm(state.place.latitude, state.place.longitude, p.latitude, p.longitude) : null;
+      const mins = dist != null ? travelTimes(dist, "normal").car : null;
+      const title = dist != null ? (dist.toFixed(1) + ' km, about ' + mins + ' min by car') : '';
+      return '<button class="fav-chip" type="button" data-index="' + i + '" title="' + escapeHTML(title) + '">' + escapeHTML(p.name) + '</button>' +
         '<button class="fav-remove" type="button" data-index="' + i + '" aria-label="' + escapeHTML(t("favRemove", { name: p.name })) + '">×</button>';
     }).join("");
     el.favorites.querySelectorAll(".fav-chip").forEach(function (btn) {
@@ -1616,7 +1662,65 @@
     } catch (error) { /* ignore */ }
   }
 
-/* PWA service worker */
+  let deferredInstallPrompt = null;
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (el.installBtn) el.installBtn.hidden = false;
+  });
+
+  function installApp() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    deferredInstallPrompt.userChoice.finally(function () {
+      deferredInstallPrompt = null;
+      if (el.installBtn) el.installBtn.hidden = true;
+    });
+  }
+
+  function toggleNotifications() {
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'granted') {
+      maybeNotify(state.weather, state.air);
+      return;
+    }
+    Notification.requestPermission().then(function (perm) {
+      if (perm === 'granted') {
+        if (el.notifyBtn) el.notifyBtn.textContent = '🔔';
+        maybeNotify(state.weather, state.air);
+      } else if (el.notifyBtn) {
+        el.notifyBtn.textContent = '🔕';
+      }
+    });
+  }
+
+  function maybeNotify(weather, air) {
+    if (!weather || !weather.current || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const cur = weather.current;
+    const code = Number(cur.weather_code);
+    const msgs = [];
+    if (code >= 95) msgs.push('Thunderstorms are possible');
+    if (isNum(cur.precipitation) && cur.precipitation >= 5) msgs.push('Heavy rain is falling');
+    if ([71, 73, 75, 77, 85, 86].indexOf(code) !== -1) msgs.push('Snow is expected');
+    if (isNum(cur.wind_speed_10m) && cur.wind_speed_10m >= 40) msgs.push('Strong wind');
+    if (isNum(cur.temperature_2m) && cur.temperature_2m >= 35) msgs.push('Very hot weather');
+    if (isNum(cur.temperature_2m) && cur.temperature_2m <= 0) msgs.push('Very cold weather');
+    if (air && isNum(air.us_aqi) && air.us_aqi >= 151) msgs.push('Poor air quality');
+    if (!msgs.length) return;
+    const key = msgs.join('|') + '|' + String(cur.time || '');
+    if (storageGet('skylight-last-notify') === key) return;
+    storageSet('skylight-last-notify', key);
+    try { new Notification('Skylight weather alert', { body: msgs.join('. ') + '.' }); } catch (e) { /* ignore */ }
+  }
+
+  function updateDataStatus() {
+    if (!el.dataStatus) return;
+    el.dataStatus.textContent = 'Updated ' + new Date().toLocaleTimeString();
+  }
+
+  if (el.notifyBtn) el.notifyBtn.hidden = !('Notification' in window);
+
+  /* PWA service worker */
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('./sw.js').catch(function () {});

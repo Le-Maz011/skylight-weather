@@ -76,6 +76,8 @@
         </div>
         <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle light or dark theme" title="Toggle theme" data-i18n-aria="themeAria" data-i18n-title="themeTitle">◐</button>
         <button class="icon-btn" id="shareBtn" type="button" aria-label="Share weather as image" title="Share as image" data-i18n-aria="shareAria" data-i18n-title="shareTitle">⤓</button>
+        <button class="icon-btn" id="notifyBtn" type="button" aria-label="Turn weather alerts on or off" title="Weather alerts" hidden>🔔</button>
+        <button class="icon-btn" id="installBtn" type="button" aria-label="Install this app" title="Install app" hidden>⬇</button>
         <div class="unit-toggle" role="group" aria-label="Wind speed unit" data-i18n-aria="windUnitAria" id="windUnitToggle">
           <button type="button" data-wind="kmh" class="is-active" aria-pressed="true">km/h</button>
           <button type="button" data-wind="mph" aria-pressed="false">mph</button>
@@ -86,6 +88,8 @@
         </div>
       </div>
     </header>
+
+    <div class="offline-banner" id="offlineBanner" hidden role="status">Showing saved weather from <span id="offlineWhen">—</span>.</div>
 
     <main id="main">
       <section class="load-error glass" id="loadError" hidden aria-labelledby="loadErrorTitle">
@@ -424,9 +428,19 @@
     <footer class="footer">
       <p><span data-i18n="footerData">Weather data by</span> <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a><span class="sep" aria-hidden="true"></span><span data-i18n="footerPlaces">Places by</span> <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">OpenStreetMap</a><span class="sep" aria-hidden="true"></span><span data-i18n="footerGeo">Reverse geocoding by</span> <a href="https://www.bigdatacloud.com/" target="_blank" rel="noopener noreferrer">BigDataCloud</a></p>
       <p data-i18n="footerBuilt">Built with HTML, CSS &amp; JavaScript.</p>
+      <p><button class="link-btn" id="privacyBtn" type="button">Privacy &amp; data</button> <span id="dataStatus" class="data-status"></span></p>
     </footer>
   </div>
 
+  <div class="modal" id="privacyModal" hidden role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
+    <div class="modal__panel">
+      <h2 id="privacyTitle">Privacy &amp; data</h2>
+      <p>Skylight runs in your browser. It saves your last city, unit, theme, language and saved weather on this device only.</p>
+      <p>It sends your city or coordinates to weather, air quality, geocoding, map, route and timetable services to get live data. It does not create an account.</p>
+      <p>You can clear this data in your browser settings.</p>
+      <button class="btn-primary" id="privacyClose" type="button">Close</button>
+    </div>
+  </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
