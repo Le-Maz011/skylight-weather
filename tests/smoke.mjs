@@ -571,5 +571,17 @@ expect(JSON.stringify(Object.keys(savedOffline).sort()), JSON.stringify(["air", 
 expect(offlineErrors.length, 0, "no page errors on an offline reload");
 offlineDom.window.close();
 
+/* ---------------------------------------------------------------------------
+   Favorite cache: saved city keeps forecast and air data
+   ------------------------------------------------------------------------ */
+await waitFor(() => window.eval('!!state.air'), "air quality to load for favorite cache");
+window.localStorage.removeItem("skylight.favorites.v1");
+window.eval("saveFavorite()");
+const favoriteRaw = window.localStorage.getItem("skylight.favorites.v1");
+const favorites = JSON.parse(favoriteRaw || "[]");
+expect(favorites.length, 1, "favorite cache test saves the city");
+expect(favorites[0].cached && favorites[0].cached.weather && favorites[0].cached.weather.current ? favorites[0].cached.weather.current.temperature_2m : null, 8.4, "favorite cache keeps forecast data");
+expect(favorites[0].cached && favorites[0].cached.air ? favorites[0].cached.air.us_aqi : null, 42, "favorite cache keeps air data");
+
 window.close();
 console.log("\n" + checks + " smoke checks passed.");
