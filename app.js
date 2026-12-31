@@ -1574,6 +1574,7 @@
     el.notifyBtn = $("notifyBtn");
     el.offlineBanner = $("offlineBanner");
     el.offlineWhen = $("offlineWhen");
+    el.nowcast = $("nowcast");
     el.privacyBtn = $("privacyBtn");
     el.privacyModal = $("privacyModal");
     el.privacyClose = $("privacyClose");

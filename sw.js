@@ -1,4 +1,4 @@
-const CACHE = 'skylight-v27';
+const CACHE = 'skylight-v28';
 const INDEX_URL = './index.html';
 const APP_SHELL = [
   './',
