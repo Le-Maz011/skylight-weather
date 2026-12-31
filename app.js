@@ -1436,7 +1436,7 @@
       } else {
         if (document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
-    });
+    }, true);
     el.refreshBtn.addEventListener("click", function () {
       if (state.weather) loadWeather(state.place);
       else loadWeather(state.failedPlace || DEFAULT_PLACE);
