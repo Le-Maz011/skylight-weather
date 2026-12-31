@@ -1649,7 +1649,7 @@
     if (cached && cached.weather && (!target || samePlace(cached.place, target))) return cached;
     const favoriteCached = getFavorites().find(function (item) { return samePlace(item, target) && item.cached && item.cached.weather; });
     if (favoriteCached) return { place: favoriteCached, weather: favoriteCached.cached.weather, air: favoriteCached.cached.air, airHourly: favoriteCached.cached.airHourly, savedAt: favoriteCached.cached.savedAt };
-    return cached && cached.weather ? cached : null;
+    return null;
   }
 
   function applyCachedWeather(cached, target) {
