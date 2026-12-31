@@ -500,5 +500,43 @@ expect(pageErrors.length, 0, "no page errors when the timetable service fails");
 const swCode = await read("sw.js");
 expect(!/open-meteo|rainviewer|valhalla|transitous|bigdatacloud|overpass/i.test(swCode), true, "service worker leaves weather and route data uncached");
 
+/* ---------------------------------------------------------------------------
+   Offline reload: a saved forecast is shown when the network is unavailable
+   ------------------------------------------------------------------------ */
+const offlineHtml = (await read("index.html")).replace(/<script\b[^>]*><\/script>/g, "");
+const offlineDom = new JSDOM(offlineHtml, { url: "http://localhost:3000/", runScripts: "dangerously", pretendToBeVisual: true });
+const { window: offlineWindow } = offlineDom;
+const offlineDocument = offlineWindow.document;
+const offlineErrors = [];
+offlineWindow.addEventListener("error", (event) => offlineErrors.push(event.message || String(event.error)));
+offlineWindow.fetch = async () => { throw new TypeError("Failed to fetch"); };
+const offlinePlace = { name: "Paris", country: "France", country_code: "FR", admin1: "Ile-de-France", latitude: 48.8566, longitude: 2.3522 };
+offlineWindow.localStorage.setItem("skylight.place.v1", JSON.stringify(offlinePlace));
+offlineWindow.localStorage.setItem("skylight.lastWeather.v1", JSON.stringify({
+  place: offlinePlace,
+  weather: forecast,
+  air: airQuality,
+  airHourly: airQuality.hourly,
+  savedAt: Date.now()
+}));
+function runOfflineScript(code) {
+  const script = offlineDocument.createElement("script");
+  script.textContent = code;
+  offlineDocument.body.appendChild(script);
+}
+runOfflineScript(await read("i18n.js"));
+runOfflineScript(await read("core.js"));
+runOfflineScript(await read("app.js"));
+for (let i = 0; i < 500; i += 1) {
+  if (offlineDocument.getElementById("placeName") && offlineDocument.getElementById("placeName").textContent.trim() === "Paris") break;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+}
+const offlineText = (id) => offlineDocument.getElementById(id).textContent.trim();
+expect(offlineText("placeName"), "Paris", "offline reload shows the saved city");
+expect(offlineText("tempValue"), "8", "offline reload shows the saved temperature");
+expect(offlineDocument.getElementById("offlineBanner").hidden, false, "offline reload shows the saved-weather banner");
+expect(offlineErrors.length, 0, "no page errors on an offline reload");
+offlineDom.window.close();
+
 window.close();
 console.log("\n" + checks + " smoke checks passed.");

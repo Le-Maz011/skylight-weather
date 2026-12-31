@@ -81,7 +81,7 @@
       if (el.placesList) el.placesList.innerHTML = "";
       if (el.placesSummary) el.placesSummary.textContent = "";
       storageSet(STORAGE_PLACE, JSON.stringify(target));
-      storageSet(STORAGE_LAST_WEATHER, JSON.stringify({ place: target, weather: data, air: state.air, airHourly: state.airHourly, astronomy: state.astronomy, history: state.history, savedAt: Date.now() }));
+      storageSet(STORAGE_LAST_WEATHER, JSON.stringify({ place: target, weather: data, air: state.air, airHourly: state.airHourly, savedAt: Date.now() }));
       if (el.offlineBanner) el.offlineBanner.hidden = true;
       updateShareUrl(target);
 
@@ -104,8 +104,6 @@
         state.place = cached.place || target;
         state.air = cached.air || null;
         state.airHourly = cached.airHourly || null;
-        state.astronomy = cached.astronomy || null;
-        state.history = cached.history || null;
         state.airStatus = state.air ? "ready" : "error";
         state.astronomyStatus = state.astronomy ? "ready" : "error";
         el.loadError.hidden = true;
