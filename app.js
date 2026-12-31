@@ -35,6 +35,13 @@
     const id = ++state.requestId;
     const target = normalizePlace(place);
     state.failedPlace = target;
+    if (!navigator.onLine) {
+      const cached = findCachedWeather(target);
+      if (cached && cached.weather) {
+        applyCachedWeather(cached, target);
+        return;
+      }
+    }
     el.loadError.hidden = true;
     el.dashboard.hidden = false;
     el.dashboard.classList.add("is-loading");
@@ -83,11 +90,13 @@
       storageSet(STORAGE_PLACE, JSON.stringify(target));
       storageSet(STORAGE_LAST_WEATHER, JSON.stringify({ place: target, weather: data, air: state.air, airHourly: state.airHourly, savedAt: Date.now() }));
       if (el.offlineBanner) el.offlineBanner.hidden = true;
+      updateFavoriteCache(target, data, state.air, state.airHourly);
       updateShareUrl(target);
 
       el.loadError.hidden = true;
       el.dashboard.hidden = false;
       renderWeather(data);
+      renderNowcast(data);
       updateDataStatus();
       maybeNotify(data, state.air);
       setRadarPlace(target);
@@ -99,6 +108,10 @@
       if (id !== state.requestId) return;
       let cached = null;
       try { cached = JSON.parse(storageGet(STORAGE_LAST_WEATHER) || "null"); } catch (e) { cached = null; }
+      if ((!cached || !cached.weather || (cached.place && !samePlace(cached.place, target))) && !state.weather) {
+        const favoriteCached = getFavorites().find(function (item) { return samePlace(item, target) && item.cached && item.cached.weather; });
+        if (favoriteCached) cached = { place: favoriteCached, weather: favoriteCached.cached.weather, air: favoriteCached.cached.air, airHourly: favoriteCached.cached.airHourly, savedAt: favoriteCached.cached.savedAt };
+      }
       if (cached && cached.weather && (!state.weather)) {
         state.weather = cached.weather;
         state.place = cached.place || target;
@@ -109,12 +122,14 @@
         el.loadError.hidden = true;
         el.dashboard.hidden = false;
         renderWeather(state.weather);
+        renderNowcast(state.weather);
         renderMetrics();
         renderAlerts(state.weather, state.air);
         if (el.offlineBanner) {
           el.offlineBanner.hidden = false;
-          if (el.offlineWhen) el.offlineWhen.textContent = new Date(cached.savedAt || Date.now()).toLocaleString();
+          if (el.offlineWhen) el.offlineWhen.textContent = formatAge(cached.savedAt || Date.now());
         }
+        updateOfflineAge();
         showToast(t("toastRefreshFail"));
       } else if (!state.weather) {
         el.dashboard.hidden = true;
@@ -1458,8 +1473,28 @@
       });
     }
 
-    window.addEventListener("online", function () { if (el.offlineBanner) el.offlineBanner.hidden = true; });
-    window.addEventListener("offline", function () { if (el.offlineBanner) el.offlineBanner.hidden = false; if (el.offlineWhen) el.offlineWhen.textContent = "now"; });
+    window.addEventListener("online", function () {
+      updateOfflineAge();
+      if (el.offlineBanner) el.offlineBanner.hidden = true;
+      if (state.weather && state.place) loadWeather(state.place);
+    });
+    window.addEventListener("offline", function () {
+      if (el.offlineBanner) el.offlineBanner.hidden = false;
+      if (el.offlineWhen) el.offlineWhen.textContent = "now";
+      updateOfflineAge();
+    });
+    window.setInterval(updateOfflineAge, 60000);
+    window.setInterval(function () {
+      if (!navigator.onLine || !state.weather || !state.place) return;
+      const raw = storageGet(STORAGE_LAST_WEATHER);
+      let savedAt = Date.now();
+      try { savedAt = JSON.parse(raw || "{}").savedAt || savedAt; } catch (e) { /* ignore */ }
+      if (Date.now() - savedAt > REFRESH_MS) refreshSilently();
+    }, 60000);
+    window.setInterval(function () {
+      if (!('Notification' in window) || Notification.permission !== 'granted' || !state.place) return;
+      loadWeather(state.place).then(function () { maybeNotify(state.weather, state.air); }).catch(function () { /* ignore */ });
+    }, 600000);
 
     document.addEventListener("visibilitychange", function () {
       if (!document.hidden && state.weather && state.weather.updatedFetchAt) {
@@ -1620,6 +1655,39 @@
     boot();
   }
 
+  function samePlace(a, b) {
+    return !!(a && b && a.latitude === b.latitude && a.longitude === b.longitude);
+  }
+
+  function findCachedWeather(target) {
+    let cached = null;
+    try { cached = JSON.parse(storageGet(STORAGE_LAST_WEATHER) || "null"); } catch (e) { cached = null; }
+    if (cached && cached.weather && (!target || samePlace(cached.place, target))) return cached;
+    const favoriteCached = getFavorites().find(function (item) { return samePlace(item, target) && item.cached && item.cached.weather; });
+    if (favoriteCached) return { place: favoriteCached, weather: favoriteCached.cached.weather, air: favoriteCached.cached.air, airHourly: favoriteCached.cached.airHourly, savedAt: favoriteCached.cached.savedAt };
+    return cached && cached.weather ? cached : null;
+  }
+
+  function applyCachedWeather(cached, target) {
+    state.weather = cached.weather;
+    state.place = cached.place || target;
+    state.air = cached.air || null;
+    state.airHourly = cached.airHourly || null;
+    state.airStatus = state.air ? "ready" : "error";
+    state.astronomyStatus = state.astronomy ? "ready" : "error";
+    el.loadError.hidden = true;
+    el.dashboard.hidden = false;
+    renderWeather(state.weather);
+    renderNowcast(state.weather);
+    renderMetrics();
+    renderAlerts(state.weather, state.air);
+    if (el.offlineBanner) {
+      el.offlineBanner.hidden = false;
+      if (el.offlineWhen) el.offlineWhen.textContent = formatAge(cached.savedAt || Date.now());
+    }
+    updateOfflineAge();
+  }
+
   function getFavorites() {
     try { return JSON.parse(storageGet(STORAGE_FAVORITES) || "[]"); } catch (error) { return []; }
   }
@@ -1658,6 +1726,15 @@
     });
   }
 
+  function updateFavoriteCache(place, weather, air, airHourly) {
+    if (!place || !weather) return;
+    const list = getFavorites();
+    const index = list.findIndex(function (p) { return samePlace(p, place); });
+    if (index === -1) return;
+    list[index].cached = { weather: weather, air: air, airHourly: airHourly, savedAt: Date.now() };
+    saveFavorites(list);
+  }
+
   function saveFavorite() {
     if (!state.place) return;
     const list = getFavorites();
@@ -1665,7 +1742,7 @@
       showToast(t("toastAlreadySaved"));
       return;
     }
-    list.push(state.place);
+    list.push(Object.assign({}, state.place, state.weather ? { cached: { weather: state.weather, air: state.air, airHourly: state.airHourly, savedAt: Date.now() } } : {}));
     saveFavorites(list);
     renderFavorites();
     showToast(t("toastSavedFav"));
@@ -1735,6 +1812,43 @@
   function updateDataStatus() {
     if (!el.dataStatus) return;
     el.dataStatus.textContent = 'Updated ' + new Date().toLocaleTimeString();
+  }
+
+  function formatAge(ms) {
+    const mins = Math.max(0, Math.round((Date.now() - ms) / 60000));
+    if (mins < 1) return 'just now';
+    if (mins === 1) return '1 minute ago';
+    if (mins < 60) return mins + ' minutes ago';
+    const hours = Math.round(mins / 60);
+    return hours + (hours === 1 ? ' hour ago' : ' hours ago');
+  }
+
+  function renderNowcast(weather) {
+    if (!el.nowcast) return;
+    const minutely = weather && weather.minutely_15;
+    if (!minutely || !Array.isArray(minutely.precipitation_probability) || !minutely.precipitation_probability.length) {
+      el.nowcast.textContent = '';
+      el.nowcast.hidden = true;
+      return;
+    }
+    const probs = minutely.precipitation_probability.slice(0, 4);
+    const maxProb = probs.reduce(function (a, b) { return Math.max(a, Number(b) || 0); }, 0);
+    el.nowcast.hidden = false;
+    if (maxProb >= 40) {
+      el.nowcast.textContent = 'Rain likely in the next hour (' + maxProb + '% chance).';
+    } else {
+      el.nowcast.textContent = 'No rain expected in the next hour.';
+    }
+  }
+
+  function updateOfflineAge() {
+    if (!el.offlineBanner || el.offlineBanner.hidden) return;
+    const raw = storageGet(STORAGE_LAST_WEATHER);
+    if (!raw) return;
+    try {
+      const cached = JSON.parse(raw);
+      if (cached && cached.savedAt && el.offlineWhen) el.offlineWhen.textContent = formatAge(cached.savedAt);
+    } catch (e) { /* ignore */ }
   }
 
   if (el.notifyBtn) el.notifyBtn.hidden = !('Notification' in window);

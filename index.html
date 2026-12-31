@@ -14,13 +14,14 @@
   <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0b1624">
 <link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=17">
   <link rel="stylesheet" href="weather.css?v=20">
   <script src="i18n.js?v=17" defer></script>
   <script src="core.js?v=25" defer></script>
-  <script src="app.js?v=16" defer></script>
+  <script src="app.js?v=17" defer></script>
 </head>
 <body data-theme="clear-night">
+  <a class="skip-link" href="#main">Skip to content</a>
   <div class="stars" aria-hidden="true"></div>
 
   <div class="page">
@@ -159,6 +160,7 @@
               <p class="hero__summary" id="summary" data-i18n="loadingSummary">Getting the latest conditions for you.</p>
               <p class="hero__clothing" id="clothing"></p>
               <p class="best-time" id="bestTime"></p>
+              <p class="nowcast" id="nowcast" aria-live="polite"></p>
             </div>
 
             <div class="hero__art" aria-hidden="true">
@@ -435,7 +437,8 @@
   <div class="modal" id="privacyModal" hidden role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
     <div class="modal__panel" tabindex="-1">
       <h2 id="privacyTitle">Privacy &amp; data</h2>
-      <p>Skylight runs in your browser. It saves your last city, unit, theme, language and saved weather on this device only.</p>
+      <p>Skylight runs in your browser. It stores only this on your device: your last city, unit, theme, language, favorites and saved weather.</p>
+      <p>Saved weather includes the forecast and air data only. It does not store history or astronomy data.</p>
       <p>It sends your city or coordinates to weather, air quality, geocoding, map, route and timetable services to get live data. It does not create an account.</p>
       <p>You can clear this data in your browser settings.</p>
       <button class="btn-primary" id="privacyClose" type="button">Close</button>

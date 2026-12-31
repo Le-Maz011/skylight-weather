@@ -634,3 +634,24 @@ html:lang(ko) {
 .modal__panel:focus { outline: 2px solid var(--accent, #1d6b9e); outline-offset: 2px; }
 .modal__panel h2 { margin: 0 0 .6rem; }
 .modal__panel p { margin: .5rem 0; line-height: 1.5; }
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1000;
+}
+.skip-link:focus {
+  left: 12px;
+  top: 12px;
+  padding: 8px 12px;
+  background: var(--glass);
+  color: var(--text);
+  border-radius: 8px;
+}
+.nowcast {
+  margin: 8px 0 0;
+  font-size: 0.95rem;
+  opacity: 0.9;
+}
+.nowcast[hidden] { display: none; }
