@@ -103,13 +103,30 @@ const astronomy = {
   }
 };
 
+const fetchCounts = { valhalla: 0, transit: 0 };
+
 function respond(url, options) {
   if (url.startsWith("https://api.open-meteo.com/v1/forecast")) return forecast;
   if (url === "https://valhalla1.openstreetmap.de/sources_to_targets") {
+    fetchCounts.valhalla += 1;
     const body = JSON.parse((options && options.body) || "{}");
     const time = body.costing === "pedestrian" ? 1200 : 600;
     const row = body.targets.map(() => ({ time: time, distance: 1.5 }));
     return { sources_to_targets: [row] };
+  }
+  if (url.startsWith("https://api.transitous.org/api/v1/plan")) {
+    fetchCounts.transit += 1;
+    return { itineraries: [{ duration: 900, startTime: "2026-12-28T12:00:00Z", endTime: "2026-12-28T12:15:00Z" }] };
+  }
+  if (url.startsWith("https://overpass-api.de/")) {
+    return {
+      elements: [
+        { lat: 51.5073, lon: -0.1278, tags: { amenity: "cafe", name: "Cafe Test", "name:fa": "کافه تست", opening_hours: "24/7" } },
+        { lat: 51.509, lon: -0.128, tags: { amenity: "restaurant", name: "Museum Test", opening_hours: "24/7" } },
+        { lat: 51.51, lon: -0.13, tags: { leisure: "park", name: "Park Test", opening_hours: "24/7" } },
+        { lat: 51.512, lon: -0.124, tags: { tourism: "museum", name: "Library Test", opening_hours: "24/7" } }
+      ]
+    };
   }
   if (url.startsWith("https://air-quality-api.open-meteo.com/")) return airQuality;
   if (url.startsWith("https://archive-api.open-meteo.com/")) {
@@ -168,7 +185,7 @@ const msg = window.eval("t");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitFor(check, label) {
-  for (let i = 0; i < 100; i += 1) {
+  for (let i = 0; i < 500; i += 1) {
     if (check()) return;
     await sleep(20);
   }
@@ -203,6 +220,7 @@ expect(text("windValue"), "12 km/h", "wind speed");
 expect(/SW/.test(text("windSub")) && text("windSub").includes("22 km/h"), true, "wind direction and gusts");
 expect(text("rainValue"), "70%", "rain chance uses the 15-minute data");
 expect(text("rainSub"), msg("rainingNow"), "rain card says it is raining now");
+expect(text("radarNow"), msg("rainHere"), "radar says rain is over the spot now");
 expect(text("cloudValue"), "85%", "cloud cover");
 expect(text("uvValue"), "2", "UV index");
 expect(text("pressureValue"), "1018", "pressure");
@@ -330,9 +348,91 @@ const routed = await window.eval('routingTimes({ latitude: 51.5, longitude: -0.1
 expect(routed.walk[0], 1200, "walking route time comes from the routing API");
 expect(routed.car[1], 600, "car route time comes from the routing API");
 expect(routed.bus[0], 600, "bus route time comes from the routing API");
+expect(fetchCounts.valhalla, 5, "road times use one request per mode");
+await window.eval('routingTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
+expect(fetchCounts.valhalla, 5, "a repeated road request uses the short cache");
+
+/* Real bus trips come from timetable data */
+const busList = await window.eval('transitTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
+expect(busList[0], 900, "bus trip time comes from timetable data");
+expect(fetchCounts.transit, 2, "bus times use one request per place");
+const transitAfter = fetchCounts.transit;
+await window.eval('transitTimes({ latitude: 51.5, longitude: -0.1 }, [{ lat: 51.51, lon: -0.09 }, { lat: 51.52, lon: -0.08 }])');
+expect(fetchCounts.transit, transitAfter, "a repeated bus request uses the short cache");
+expect(window.eval('transitAdjusted(900, "normal")'), 15, "normal weather keeps the bus trip time");
+expect(window.eval('transitAdjusted(900, "snow")'), 10, "snow slows the bus trip time");
+
+const chipsHtml = window.eval('travelChipsHtml({ walk: 5, bike: 3, moto: 3, car: 3, bus: 7 }, { walk: true, bike: true })');
+expect((chipsHtml.match(/is-estimate/g) || []).length, 3, "times without a route are marked as estimates");
+expect(chipsHtml.includes("≈"), true, "estimate chips show the ≈ mark");
+
+const arrival = await window.eval('JSON.stringify(rainArrival({ current: { time: "2026-12-28T12:00", precipitation: 0 }, minutely_15: { time: ["2026-12-28T12:00", "2026-12-28T12:15", "2026-12-28T12:30"], precipitation: [0, 0.4, 0], precipitation_probability: [10, 80, 20] } }))');
+expect(arrival, JSON.stringify({ state: "soon", minutes: 15 }), "rain arrival reads the 15-minute data");
 expect(window.eval('weatherAdjusted(10, "walk", "normal")'), 10, "normal weather keeps the route time");
 expect(window.eval('weatherAdjusted(10, "walk", "snow")'), 7, "snow slows the walking route time");
 expect(window.eval('weatherAdjusted(10, "bus", "normal")'), 14, "bus time adds a short wait");
+
+/* Exact spots and places: reasons, real bus times, leave-by hint, Farsi order */
+langSelect.value = "en";
+langSelect.dispatchEvent(new window.Event("change"));
+document.getElementById("exactBtn").click();
+await waitFor(
+  () => document.querySelectorAll("#exactGrid .exact-spot").length === 5 && document.querySelectorAll("#placesList .place-item").length >= 3,
+  "exact spots and places to load"
+);
+await waitFor(() => {
+  const chips = document.querySelectorAll("#placesList .place-item .travel-chip");
+  return chips.length >= 10 && !chips[0].classList.contains("is-estimate") && !chips[4].classList.contains("is-estimate") &&
+    document.querySelectorAll("#exactGrid .travel-chip.is-estimate").length === 0;
+}, "routed times and bus times on places and spots");
+
+const firstPlace = document.querySelector("#placesList .place-item");
+expect(document.querySelectorAll("#placesList .place-item").length, 4, "recommended places render");
+expect(firstPlace.querySelector(".place-item__why").textContent.trim().length > 0, true, "each place shows why it was picked");
+expect(firstPlace.querySelectorAll(".travel-chip")[0].classList.contains("is-estimate"), false, "walking chip shows the routed time");
+const busChip = firstPlace.querySelectorAll(".travel-chip")[4];
+expect(busChip.classList.contains("is-estimate"), false, "real bus time replaces the estimate");
+expect(busChip.textContent.includes(msg("travelMin", { n: 15 })), true, "bus chip shows the timetable time");
+expect(text("placesSummary").includes(msg("travelEstimateNote")), true, "summary explains the ≈ mark");
+
+expect(document.querySelector("#exactGrid .exact-spot__when"), null, "no leave hint while it rains now");
+const rainText = await window.eval('leaveTextFor({ walk: 5 }, { event: "rain", time: Date.parse("2026-12-28T12:15:00Z"), now: Date.parse("2026-12-28T12:00:00Z") }, "Europe/London")');
+expect(rainText, msg("leaveBefore", { time: "12:10", event: msg("eventRain") }), "leave-by hint counts the walk back from the rain");
+const sunsetPlan = await window.eval('JSON.stringify(leavePlan({ current: { time: "2026-12-28T12:00" }, daily: { sunset: ["2026-12-28T15:55"] } }))');
+expect(JSON.parse(sunsetPlan).event, "sunset", "leave plan uses sunset when no rain is coming");
+const sunsetText = await window.eval('leaveTextFor({ walk: 20 }, leavePlan({ current: { time: "2026-12-28T12:00" }, daily: { sunset: ["2026-12-28T15:55"] } }), "Europe/London")');
+expect(sunsetText, msg("leaveBefore", { time: "15:35", event: msg("eventSunset") }), "leave-by hint before sunset uses the walking time");
+expect(document.querySelectorAll("#exactGrid .exact-spot .travel-chip.is-estimate").length, 0, "spot cards show real times for all modes");
+
+langSelect.value = "fa";
+langSelect.dispatchEvent(new window.Event("change"));
+await waitFor(() => document.getElementById("placesList").textContent.includes("کافه تست"), "Farsi place names");
+expect(document.getElementById("placeName").getAttribute("dir"), "auto", "city name keeps automatic direction");
+expect(document.getElementById("radarLabel").getAttribute("dir"), "auto", "radar label keeps automatic direction");
+const faPlace = Array.from(document.querySelectorAll("#placesList .place-item strong")).find((node) => node.textContent === "کافه تست");
+expect(Boolean(faPlace), true, "Farsi place name uses the name:fa tag");
+expect(faPlace.getAttribute("dir"), "auto", "Farsi place name is marked for automatic direction");
+const faMain = faPlace.closest(".place-item__main");
+const distSpan = faMain.querySelector(".nowrap");
+expect(distSpan.getAttribute("dir"), "ltr", "distance unit stays left to right in Farsi");
+expect(/^\d+\.\d km$/.test(distSpan.textContent), true, "distance text keeps its number order in Farsi");
+const hoursNode = faPlace.closest(".place-item").querySelector(".place-item__hours bdi");
+expect(Boolean(hoursNode) && hoursNode.getAttribute("dir"), "auto", "opening hours are isolated for right-to-left text");
+
+/* Keyboard and screen reader support */
+const nameless = Array.from(document.querySelectorAll("button")).filter(
+  (button) => !(button.getAttribute("aria-label") || "").trim() && !button.textContent.trim()
+);
+expect(nameless.length, 0, "every button has a name for screen readers");
+expect(document.getElementById("radarMap").getAttribute("role"), "group", "radar map is a group so its buttons stay reachable");
+expect(document.getElementById("radarMap").getAttribute("tabindex"), "0", "radar map can take keyboard focus");
+const lonBefore = window.eval("radar.center.lon");
+const keyEvent = new window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true });
+document.getElementById("radarMap").dispatchEvent(keyEvent);
+expect(window.eval("radar.center.lon") > lonBefore, true, "arrow key moves the radar map");
+
+const swCode = await read("sw.js");
+expect(!/open-meteo|rainviewer|valhalla|transitous|bigdatacloud|overpass/i.test(swCode), true, "service worker leaves weather and route data uncached");
 
 window.close();
 console.log("\n" + checks + " smoke checks passed.");

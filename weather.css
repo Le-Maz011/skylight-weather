@@ -959,6 +959,9 @@ a.btn-secondary { display: inline-block; text-decoration: none; white-space: now
 body.radar-full-open { overflow: hidden; }
 .radar-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-3); }
 .radar-note a { color: inherit; text-decoration: underline; }
+.radar__now { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--wash); border: 1px solid var(--line); color: var(--ink); font-size: 13px; font-weight: 600; }
+.radar__now[hidden] { display: none; }
+.radar__map:focus-visible, .radar__btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn-secondary:active { transform: scale(.98); }
 .btn-secondary[aria-expanded="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 
@@ -1015,6 +1018,9 @@ body.radar-full-open { overflow: hidden; }
 .exact-spot__travel { margin-top: 10px; }
 .travel-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--wash); border: 1px solid var(--line); color: var(--ink-2); font-size: 11px; line-height: 1.4; }
 .travel-chip svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.travel-chip.is-estimate { border-style: dashed; color: var(--ink-3); }
+.exact-spot__when { margin: 8px 0 0; font-size: 12px; color: var(--ink-2); }
+.place-item__why { margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
 
 /* 10. Responsive ---------------------------------------------------------- */
 @media (max-width: 1100px) {

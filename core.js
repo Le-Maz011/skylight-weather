@@ -23,6 +23,10 @@
   const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
   const ROUTING_URL = "https://valhalla1.openstreetmap.de/sources_to_targets";
   const ROUTING_COSTING = { walk: "pedestrian", bike: "bicycle", moto: "motorcycle", car: "auto", bus: "bus" };
+  const TRANSIT_URL = "https://api.transitous.org/api/v1/plan";
+  const ROUTING_TTL = 10 * 60 * 1000;
+  const routingCache = new Map();
+  const transitCache = new Map();
 
   const STORAGE_PLACE = "skylight.place.v1";
   const STORAGE_UNIT = "skylight.unit.v1";
@@ -247,6 +251,38 @@
       if (isNum(value)) prob = value;
     }
     return { prob: prob, mm: Math.max(0, mm), raining: mm > 0.02 };
+  }
+
+  /* When will rain reach the selected spot? Uses the 15-minute slots. */
+  function rainArrival(weather) {
+    const min = weather && weather.minutely_15;
+    const cur = weather && weather.current ? weather.current : {};
+    const rainNow = rainNowInfo(weather, 0);
+    if (rainNow.raining) return { state: "now", minutes: 0 };
+    if (!min || !Array.isArray(min.time) || !min.time.length) return { state: "none", minutes: 0 };
+    const nowStr = String(cur.time || "");
+    const nowMs = parseLocal(nowStr);
+    if (!Number.isFinite(nowMs)) return { state: "none", minutes: 0 };
+    for (let i = 0; i < min.time.length; i += 1) {
+      const slot = String(min.time[i]);
+      if (slot <= nowStr) continue;
+      const mm = min.precipitation && isNum(min.precipitation[i]) ? min.precipitation[i] : 0;
+      if (mm >= 0.1) {
+        const minutes = Math.round((parseLocal(slot) - nowMs) / 60000);
+        if (minutes > 0 && minutes <= 180) return { state: "soon", minutes: minutes };
+        return { state: "none", minutes: 0 };
+      }
+    }
+    return { state: "none", minutes: 0 };
+  }
+
+  function renderRadarArrival(weather) {
+    if (!el.radarNow) return;
+    const info = rainArrival(weather);
+    if (info.state === "now") setText(el.radarNow, t("rainHere"));
+    else if (info.state === "soon") setText(el.radarNow, t("rainReaches", { n: info.minutes }));
+    else setText(el.radarNow, "");
+    el.radarNow.hidden = info.state === "none";
   }
 
   function formatLocalClock(weather) {
@@ -525,6 +561,7 @@
     renderDaily(weather);
     renderSun(weather);
     renderMetrics();
+    renderRadarArrival(weather);
     renderAlerts(weather, state.air);
   }
 
@@ -914,10 +951,96 @@
     return Math.max(1, Math.round(minutes * factor + wait));
   }
 
+  // Real bus times come from Transitous, which uses local timetable data.
+  // The trip time includes the walk to the stop and the wait for the bus.
+  function transitAdjusted(seconds, condition) {
+    const speeds = TRAVEL_SPEEDS[condition] || TRAVEL_SPEEDS.normal;
+    const factor = speeds.bus / TRAVEL_SPEEDS.normal.bus;
+    return Math.max(1, Math.round((seconds / 60) * factor));
+  }
+
+  function transitKey(center, place) {
+    return Number(center.latitude).toFixed(4) + "," + Number(center.longitude).toFixed(4) + "|" +
+      Number(place.lat).toFixed(4) + "," + Number(place.lon).toFixed(4);
+  }
+
+  // Transitous asks for gentle use. All bus requests share one queue with a
+  // short gap, so the app never sends a burst that the server would refuse.
+  const TRANSIT_GAP = 300;
+  let transitChain = Promise.resolve();
+  let transitLastAt = 0;
+
+  function transitSlot(task) {
+    const run = transitChain.then(function () {
+      const wait = Math.max(0, transitLastAt + TRANSIT_GAP - Date.now());
+      return new Promise(function (resolve) { window.setTimeout(resolve, wait); }).then(function () {
+        transitLastAt = Date.now();
+        return task();
+      });
+    });
+    transitChain = run.catch(function () {});
+    return run;
+  }
+
+  async function transitFetch(center, place) {
+    const params = new URLSearchParams({
+      fromPlace: center.latitude + "," + center.longitude,
+      toPlace: place.lat + "," + place.lon,
+      numItineraries: "1"
+    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(function () { controller.abort(); }, 6000);
+    try {
+      const res = await fetch(TRANSIT_URL + "?" + params.toString(), { signal: controller.signal });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const first = data && Array.isArray(data.itineraries) ? data.itineraries[0] : null;
+      let seconds = first && isNum(first.duration) && first.duration > 0 ? first.duration : null;
+      if (seconds == null && first && first.startTime && first.endTime) {
+        const span = (Date.parse(first.endTime) - Date.parse(first.startTime)) / 1000;
+        if (Number.isFinite(span) && span > 0) seconds = span;
+      }
+      return seconds;
+    } catch (error) {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  async function transitSeconds(center, place) {
+    const key = transitKey(center, place);
+    const hit = transitCache.get(key);
+    if (hit && Date.now() - hit.at < ROUTING_TTL) return hit.seconds;
+    const seconds = await transitSlot(function () { return transitFetch(center, place); });
+    if (seconds != null) transitCache.set(key, { at: Date.now(), seconds: seconds });
+    return seconds;
+  }
+
+  /* One request per place, one after another. onResult is called as each
+     answer arrives. Returns an array of seconds, or null where none was found. */
+  async function transitTimes(center, places, onResult) {
+    if (!center || !places || !places.length) return null;
+    const out = new Array(places.length).fill(null);
+    for (let i = 0; i < places.length; i += 1) {
+      out[i] = await transitSeconds(center, places[i]);
+      if (onResult) onResult(i, out[i]);
+    }
+    return out.some(isNum) ? out : null;
+  }
+
   /* Real road times (seconds) from the FOSSGIS Valhalla server, one request
      per mode for all places. Returns null for a mode or place it cannot route. */
+  function routingKey(center, places) {
+    return "valhalla|" + Number(center.latitude).toFixed(4) + "," + Number(center.longitude).toFixed(4) + "|" +
+      places.map(function (p) { return Number(p.lat).toFixed(4) + "," + Number(p.lon).toFixed(4); }).join(";");
+  }
+
   async function routingTimes(center, places) {
     if (!center || !places || !places.length) return null;
+    const key = routingKey(center, places);
+    const hit = routingCache.get(key);
+    if (hit && Date.now() - hit.at < ROUTING_TTL) return hit.routes;
     const jobs = Object.keys(ROUTING_COSTING).map(async function (mode) {
       const controller = new AbortController();
       const timer = window.setTimeout(function () { controller.abort(); }, 8000);
@@ -948,36 +1071,57 @@
     if (!results.length) return null;
     const routes = {};
     results.forEach(function (item) { routes[item.mode] = item.times; });
+    const now = Date.now();
+    routingCache.forEach(function (entry, entryKey) {
+      if (now - entry.at > ROUTING_TTL) routingCache.delete(entryKey);
+    });
+    routingCache.set(key, { at: now, routes: routes });
     return routes;
   }
 
-  function travelChipsHtml(travel) {
+  function travelChipsHtml(travel, routed) {
     return TRAVEL_MODES.map(function (m) {
       const minutesLabel = t("travelMin", { n: travel[m.key] });
       const label = t(m.label);
-      return '<span class="travel-chip" title="' + escapeHTML(label + ": " + minutesLabel) + '" aria-label="' + escapeHTML(label + ": " + minutesLabel) + '">' +
-        travelIcon(m.key) + '<span class="nowrap">' + escapeHTML(minutesLabel) + '</span></span>';
+      const estimate = !routed || !routed[m.key];
+      const spoken = label + ": " + minutesLabel + (estimate ? " (" + t("travelEstimate") + ")" : "");
+      return '<span class="travel-chip' + (estimate ? " is-estimate" : "") + '" title="' + escapeHTML(spoken) + '" aria-label="' + escapeHTML(spoken) + '">' +
+        travelIcon(m.key) + '<span class="nowrap">' + (estimate ? "≈" : "") + escapeHTML(minutesLabel) + '</span></span>';
     }).join("");
   }
 
   /* Put real road times on a list of places and keep estimates for modes
-     that the routing service could not answer. */
+     that the routing service could not answer. A mode that already has a
+     real time, such as a bus trip, is left alone. */
   function applyRoutedTimes(targets, routes, condition) {
     if (!routes) return;
     targets.forEach(function (p, i) {
-      const next = {};
-      let changed = false;
+      p.travelRouted = p.travelRouted || {};
       Object.keys(p.travel).forEach(function (mode) {
+        // Bus trips come only from timetable data; the road bus costing is just a car time.
+        if (mode === "bus" || p.travelRouted[mode]) return;
         const list = routes[mode];
         const secs = list ? list[i] : null;
-        if (isNum(secs) && secs > 0) {
-          next[mode] = weatherAdjusted(Math.round(secs / 60), mode, condition);
-          changed = true;
-        } else {
-          next[mode] = p.travel[mode];
+        // A zero time is valid when the place is the same point as the start.
+        const away = isNum(p.dist) ? p.dist : p.distance;
+        const samePoint = isNum(away) && away < 0.05;
+        if (isNum(secs) && (secs > 0 || (secs === 0 && samePoint))) {
+          p.travel[mode] = weatherAdjusted(Math.round(secs / 60), mode, condition);
+          p.travelRouted[mode] = true;
         }
       });
-      if (changed) p.travel = next;
+    });
+  }
+
+  function applyTransitTimes(targets, list, condition) {
+    if (!list) return;
+    targets.forEach(function (p, i) {
+      const secs = list[i];
+      if (!isNum(secs) || secs <= 0) return;
+      p.travel = p.travel || {};
+      p.travel.bus = transitAdjusted(secs, condition);
+      p.travelRouted = p.travelRouted || {};
+      p.travelRouted.bus = true;
     });
   }
 
@@ -1142,6 +1286,12 @@
         applyRoutedTimes(spotsRef, routes, spotCondition);
         if (state.exactSpots === spotsRef) renderExactSpots(spotsRef);
       });
+      // Real bus trips come from timetable data when that place has any.
+      transitTimes(center, spots, function (i, secs) {
+        if (state.exactSpots !== spotsRef || !isNum(secs)) return;
+        applyTransitTimes([spotsRef[i]], [secs], spotCondition);
+        renderExactSpots(spotsRef);
+      });
     } catch (error) {
       state.exactStatus = "error";
       if (el.exactStatus) el.exactStatus.textContent = t("spotsError");
@@ -1155,10 +1305,13 @@
       if (el.exactStatus) el.exactStatus.textContent = t("noSpots");
       return;
     }
-    if (el.exactStatus) el.exactStatus.textContent = t("spotsCount", { n: spots.length });
-    el.exactGrid.innerHTML = spots.map(function (spot) {
+    if (el.exactStatus) el.exactStatus.textContent = t("spotsCount", { n: spots.length }) + " " + t("travelEstimateNote");
+    let leave = null;
+    if (state.weather) leave = leavePlan(state.weather, spots.length);
+    el.exactGrid.innerHTML = spots.map(function (spot, i) {
       const aqi = spot.aqi != null ? aqiInfo(spot.aqi) : null;
       const label = spot.labelKey ? t(spot.labelKey) : (spot.label || "");
+      const leaveText = leave ? leaveTextFor(spot.travel, leave, state.weather.timezone) : "";
       return '<article class="exact-spot">' +
         '<div class="exact-spot__head"><strong dir="auto">' + escapeHTML(spot.name) + '</strong><span dir="auto">' + escapeHTML(label) + (spot.distance > 0.2 ? " · " + nowrap(spot.distance.toFixed(1) + " km") : "") + '</span></div>' +
         '<div class="exact-spot__temp">' + nowrap(escapeHTML(tempText(spot.tempC))) + '</div>' +
@@ -1169,9 +1322,47 @@
         '<span>' + escapeHTML(t("windInline", { v: "__WIND_VALUE__" })).replace("__WIND_VALUE__", nowrap(escapeHTML(windSpeedText(spot.wind)))) + '</span>' +
         (spot.aqi != null ? '<span class="exact-spot__aqi" style="color:' + aqi.color + '">AQI ' + spot.aqi + ' · ' + escapeHTML(aqi.label) + '</span>' : '') +
         '</div>' +
-        '<div class="exact-spot__travel">' + travelChipsHtml(spot.travel || travelTimes(spot.distance, "normal")) + '</div>' +
+        '<div class="exact-spot__travel">' + travelChipsHtml(spot.travel || travelTimes(spot.distance, "normal"), spot.travelRouted) + '</div>' +
+        (leaveText ? '<p class="exact-spot__when">' + escapeHTML(leaveText) + '</p>' : '') +
         '</article>';
     }).join("");
+  }
+
+  /* Best plan for a trip right now: beat the next rain if it comes within
+     three hours, otherwise beat sunset. */
+  function leavePlan(weather, count) {
+    const now = parseLocal(weather && weather.current ? weather.current.time : "");
+    const leave = { event: "", time: null, now: now, items: [] };
+    if (!Number.isFinite(now)) return leave;
+    const rain = rainArrival(weather);
+    if (rain.state === "soon") {
+      leave.event = "rain";
+      leave.time = now + rain.minutes * 60000;
+      return leave;
+    }
+    if (rain.state === "now") return leave;
+    const daily = weather.daily || {};
+    const sunset = daily.sunset && daily.sunset[0] ? parseLocal(daily.sunset[0]) : NaN;
+    if (Number.isFinite(sunset) && sunset > now) {
+      leave.event = "sunset";
+      leave.time = sunset;
+    }
+    return leave;
+  }
+
+  function leaveTextFor(travel, leave, zone) {
+    if (!travel || !leave || !leave.event || !Number.isFinite(leave.now)) return "";
+    const event = t(leave.event === "rain" ? "eventRain" : "eventSunset");
+    const walkMs = (travel.walk || 0) * 60000;
+    const depart = leave.time - walkMs;
+    if (depart <= leave.now) return t("leaveNow", { event: event });
+    let clock;
+    try {
+      clock = new Intl.DateTimeFormat(currentLocale(), { timeZone: zone || "UTC", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(depart));
+    } catch (error) {
+      clock = new Date(depart).toISOString().slice(11, 16);
+    }
+    return t("leaveBefore", { time: clock, event: event });
   }
 
   function isOpenNow(osmTags, zone) {
@@ -1330,12 +1521,14 @@
 
       candidates.forEach(function (p) {
         let score = 0;
+        const why = [];
         if (p.open === true) score += 3;
-        if (p.dist <= 0.5) score += 2;
-        else if (p.dist <= 1) score += 1;
-        if (!p.outdoor && (night || rainy || (aqi != null && aqi > 100))) score += 2;
-        if (p.outdoor && outdoorOk && !night) score += 2;
+        if (p.dist <= 0.5) { score += 2; why.push("reasonNear"); }
+        else if (p.dist <= 1) { score += 1; why.push("reasonNear"); }
+        if (!p.outdoor && (night || rainy || (aqi != null && aqi > 100))) { score += 2; why.push("reasonIndoor"); }
+        if (p.outdoor && outdoorOk && !night) { score += 2; why.push("reasonOutdoor"); }
         p.score = score;
+        p.why = why;
       });
 
       candidates.sort(function (a, b) {
@@ -1369,6 +1562,12 @@
         applyRoutedTimes(placesRef, routes, condition);
         if (state.places === placesRef) renderPlaces(placesRef, state.placesCtx);
       });
+      // Real bus trips come from timetable data when that place has any.
+      transitTimes(center, selected, function (i, secs) {
+        if (state.places !== placesRef || !isNum(secs)) return;
+        applyTransitTimes([placesRef[i]], [secs], condition);
+        renderPlaces(placesRef, state.placesCtx);
+      });
     } catch (error) {
       state.placesStatus = "error";
       if (el.placesStatus) el.placesStatus.textContent = t("placesTryLater");
@@ -1398,7 +1597,7 @@
     const condition = ctx.condition || "normal";
     const travelWeather = condition === "rain" ? t("travelRainNote") : (condition === "snow" ? t("travelSnowNote") : "");
     if (el.placesSummary) {
-      el.placesSummary.textContent = outdoorText + aqiText + (ctx.night ? t("placesNight") : "") + " " + t("travelNote") + travelWeather;
+      el.placesSummary.textContent = outdoorText + aqiText + (ctx.night ? t("placesNight") : "") + " " + t("travelNote") + travelWeather + " " + t("travelEstimateNote");
     }
 
     el.placesList.innerHTML = places.map(function (p) {
@@ -1416,11 +1615,13 @@
         : '';
       const travel = p.travel || travelTimes(p.dist, condition);
       const placeName = (p.names && (p.names[currentLanguage] || p.names.name || p.names.en)) || p.name;
-      const chips = travelChipsHtml(travel);
+      const chips = travelChipsHtml(travel, p.travelRouted);
+      const why = (p.why || []).slice(0, 2).map(function (key) { return t(key); }).join(" · ");
       return '<li class="place-item">' +
         '<div class="place-item__main">' +
           '<strong dir="auto">' + escapeHTML(placeName) + '</strong>' +
           '<span dir="auto">' + escapeHTML(t(p.type)) + ' · ' + nowrap(p.dist.toFixed(1) + ' km') + '</span>' +
+          (why ? '<p class="place-item__why">' + escapeHTML(why) + '</p>' : '') +
           '<div class="place-item__travel">' + chips + '</div>' +
         '</div>' +
         side + '</li>';

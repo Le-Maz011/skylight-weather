@@ -1230,6 +1230,25 @@
     zoomRadar(event.deltaY < 0 ? 1 : -1);
   }
 
+  /* Arrow keys move the map and plus or minus keys zoom it, so the map
+     works without a mouse. */
+  function radarKey(event) {
+    if (event.target && event.target !== radar.map) return;
+    const step = event.shiftKey ? 0.4 : 0.15;
+    let used = true;
+    if (event.key === "ArrowLeft") radar.center.lon -= step;
+    else if (event.key === "ArrowRight") radar.center.lon += step;
+    else if (event.key === "ArrowUp") radar.center.lat += step * 0.6;
+    else if (event.key === "ArrowDown") radar.center.lat -= step * 0.6;
+    else if (event.key === "+" || event.key === "=") zoomRadar(1);
+    else if (event.key === "-" || event.key === "_") zoomRadar(-1);
+    else used = false;
+    if (used) {
+      event.preventDefault();
+      scheduleRadar();
+    }
+  }
+
   function toggleRadarFullscreen() {
     radar.fullscreen = !radar.fullscreen;
     const card = radar.map ? radar.map.closest(".radar") : null;
@@ -1307,6 +1326,7 @@
     radar.map.addEventListener("pointerup", radarPointerUp);
     radar.map.addEventListener("pointercancel", radarPointerUp);
     radar.map.addEventListener("wheel", radarWheel, { passive: false });
+    radar.map.addEventListener("keydown", radarKey);
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && radar.fullscreen) toggleRadarFullscreen();
     });
@@ -1455,6 +1475,7 @@
     el.aqiValue = $("aqiValue");
     el.historyLine = $("historyLine");
     el.radarLink = $("radarLink");
+    el.radarNow = $("radarNow");
     el.shareBtn = $("shareBtn");
     el.pollenValue = $("pollenValue");
     el.pollenSub = $("pollenSub");

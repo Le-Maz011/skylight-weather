@@ -15,9 +15,9 @@
 <meta name="theme-color" content="#0b1624">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="styles.css?v=15">
-  <link rel="stylesheet" href="weather.css?v=19">
-  <script src="i18n.js?v=15" defer></script>
-  <script src="core.js?v=19" defer></script>
+  <link rel="stylesheet" href="weather.css?v=20">
+  <script src="i18n.js?v=17" defer></script>
+  <script src="core.js?v=22" defer></script>
   <script src="app.js?v=15" defer></script>
 </head>
 <body data-theme="clear-night">
@@ -273,7 +273,7 @@
               </div>
               <button class="btn-secondary" id="radarLink" type="button" aria-label="Show the radar map full screen" aria-pressed="false" data-i18n-aria="radarLinkAria" data-i18n="fullScreen">Full screen ↗</button>
             </div>
-            <div class="radar__map" id="radarMap" role="img" aria-label="Precipitation radar for the selected city" data-i18n-aria="radarFrameTitle">
+            <div class="radar__map" id="radarMap" role="group" tabindex="0" aria-label="Precipitation radar for the selected city" data-i18n-aria="radarFrameTitle" data-i18n-title="radarKeysTitle" title="Arrow keys move the map. Plus and minus zoom.">
               <div class="radar__tiles" id="radarTiles" aria-hidden="true"></div>
               <div class="radar__marker" id="radarMarker"><span class="radar__label" id="radarLabel" dir="auto"></span><span class="radar__pin" aria-hidden="true"></span></div>
               <div class="radar__controls">
@@ -284,6 +284,7 @@
               <div class="radar__time" id="radarTime"></div>
               <a class="radar__attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" dir="ltr">© OpenStreetMap</a>
             </div>
+            <p class="radar__now" id="radarNow" aria-live="polite" hidden></p>
             <p class="radar-note"><span data-i18n="radarNoteBefore">Live radar by</span> <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a><span data-i18n="radarNoteAfter">. Base map by OpenStreetMap. Use the buttons to play, pause or zoom.</span></p>
           </section>
 
